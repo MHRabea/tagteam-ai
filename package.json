@@ -1,6 +1,6 @@
 {
   "name": "tagteam-ai",
-  "version": "0.3.1",
+  "version": "0.7.2",
   "description": "Switch AI coding agents mid-task without losing context: git-verified, agent-agnostic handoffs",
   "mcpName": "io.github.MHRabea/tagteam",
   "author": {
@@ -9,25 +9,29 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/MHRabea/tagteam.git"
+    "url": "git+https://github.com/MHRabea/tagteam-ai.git"
   },
-  "homepage": "https://github.com/MHRabea/tagteam#readme",
+  "homepage": "https://github.com/MHRabea/tagteam-ai#readme",
   "bugs": {
-    "url": "https://github.com/MHRabea/tagteam/issues"
+    "url": "https://github.com/MHRabea/tagteam-ai/issues"
   },
   "type": "module",
   "bin": {
-    "tagteam": "src/cli.js"
+    "tagteam": "src/cli.js",
+    "tt": "src/cli.js"
   },
   "files": [
     "src",
     "templates",
-    "NOTICE"
+    "NOTICE",
+    "SECURITY.md",
+    "docs/user-guide.md"
   ],
   "scripts": {
     "test": "node --test",
     "contract": "node scripts/contract.mjs",
-    "smoke": "node scripts/smoke.mjs"
+    "smoke": "node scripts/smoke.mjs",
+    "packaging": "node scripts/packaging.mjs"
   },
   "engines": {
     "node": ">=20"
@@ -45,6 +49,10 @@
     "handoff",
     "context",
     "deepseek",
-    "cli"
+    "cli",
+    "gemini-cli",
+    "opencode",
+    "cline",
+    "aider"
   ]
 }

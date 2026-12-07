@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
+import { mergeRule, compareRule, dedupeRules } from './rules.js';
 
 // Handoff file format. Bump it when a field changes meaning, and add a step to migrate().
 export const SCHEMA = 1;
@@ -43,6 +44,14 @@ export const MEMORY_TEMPLATE = `# Project memory
 
 export const isRegistered = (root) => fs.existsSync(file(root, 'project.json'));
 
+export function registeredRoots() {
+  const projects = path.join(home(), 'projects');
+  if (!fs.existsSync(projects)) return [];
+  return fs.readdirSync(projects, { withFileTypes: true }).filter((entry) => entry.isDirectory())
+    .map((entry) => readJson(path.join(projects, entry.name, 'project.json'), null)?.root)
+    .filter((root) => typeof root === 'string' && path.isAbsolute(root)).sort();
+}
+
 export function ensureProject(root, remote = null) {
   const existing = readJson(file(root, 'project.json'), null);
   if (existing) return existing;
@@ -65,10 +74,8 @@ export const writeMemory = (root, content) => writeFile(file(root, 'memory.md'),
 export const readConstraints = (root) => readJson(file(root, 'constraints.json'), []);
 export function addConstraint(root, c) {
   return withLock(root, () => {
-    const list = readConstraints(root);
-    if (list.some((x) => x.text === c.text)) return list;
-    list.push(c);
-    writeJson(file(root, 'constraints.json'), list);
+    const { list, changed } = mergeRule(readConstraints(root), c);
+    if (changed) writeJson(file(root, 'constraints.json'), list);
     return list;
   });
 }
@@ -84,18 +91,70 @@ export function readSharedConstraints(root) {
 }
 
 export function addSharedConstraint(root, c) {
-  const list = readSharedConstraints(root);
-  if (list.some((x) => x.text === c.text)) return list;
-  list.push(c);
-  writeJson(sharedConstraintsFile(root), list);
+  const { list, changed } = mergeRule(readSharedConstraints(root), c);
+  if (changed) writeJson(sharedConstraintsFile(root), list);
   return list;
 }
 
-// Shared (repo) rules first, then local ones; a local rule with the same text as a shared one is dropped.
+// Opt-in shared handoff, committed with the repo so a teammate (or their agent) continues from it.
+// Private fields stay local: the user's own messages, the transcript path and the session id.
+export const sharedHandoffFile = (root) => path.join(root, '.tagteam', 'handoff.json');
+const PRIVATE = ['recent_user_messages', 'recent_assistant_message', 'transcript_path', 'session_id'];
+
+export function writeSharedHandoff(root, h) {
+  const out = Object.fromEntries(Object.entries(h).filter(([k]) => !PRIVATE.includes(k)));
+  writeJson(sharedHandoffFile(root), out);
+  return out;
+}
+
+export function readSharedHandoff(root) {
+  const h = readJson(sharedHandoffFile(root), null);
+  return h && typeof h === 'object' && h.id ? { ...migrate(h), shared: true } : null;
+}
+
+const settingsFile = (root) => file(root, 'settings.json');
+export const readSettings = (root) => readJson(settingsFile(root), {});
+export const writeSettings = (root, patch) => writeJson(settingsFile(root), { ...readSettings(root), ...patch });
+
+// Shared (repo) rules first, then local ones; a local rule that duplicates a shared one is dropped (see rules.js).
 export function allConstraints(root) {
   const shared = readSharedConstraints(root).map((c) => ({ ...c, shared: true }));
-  const seen = new Set(shared.map((c) => c.text));
-  return [...shared, ...readConstraints(root).filter((c) => !seen.has(c.text))];
+  return [...shared, ...dedupeRules(readConstraints(root)).filter((c) => !shared.some((x) => compareRule(x, c) === 'same'))];
+}
+
+// Every saved rule as the user manages it: shared (repo) rules first, then local ones, numbered from 1.
+// Unlike allConstraints this keeps duplicates, so each number maps to one entry in one file.
+export function listRules(root) {
+  const shared = readSharedConstraints(root).map((c, i) => ({ ...c, shared: true, n: 0, at: i }));
+  const local = readConstraints(root).map((c, i) => ({ ...c, shared: false, n: 0, at: i }));
+  return [...shared, ...local].map((c, i) => ({ ...c, n: i + 1 }));
+}
+
+// Change or remove rule number n (as listRules numbers it). fn gets the rule without its listing fields
+// and returns the new rule, or null to remove it. Returns { before, after } with after null on removal.
+export function updateRule(root, n, fn) {
+  return withLock(root, () => {
+    const rule = listRules(root).find((c) => c.n === n);
+    if (!rule) throw new Error(`No rule ${n}. See the numbers with: tagteam constraint list`);
+    const { shared, n: _n, at, ...before } = rule;
+    const after = fn(before);
+    const f = shared ? sharedConstraintsFile(root) : file(root, 'constraints.json');
+    const list = shared ? readSharedConstraints(root) : readConstraints(root);
+    if (after) list[at] = after;
+    else list.splice(at, 1);
+    writeJson(f, list);
+    return { before, after, shared };
+  });
+}
+
+// Collapse duplicate local rules already saved. Returns how many were removed.
+export function dedupeConstraints(root) {
+  return withLock(root, () => {
+    const list = readConstraints(root);
+    const out = dedupeRules(list);
+    if (out.length !== list.length) writeJson(file(root, 'constraints.json'), out);
+    return list.length - out.length;
+  });
 }
 
 export const readDecisions = (root) => readJson(file(root, 'decisions.json'), []);
@@ -161,16 +220,68 @@ export function migrate(h) {
 }
 
 // Returns the saved handoff. Two saves in the same millisecond get distinct ids (-2, -3, ...).
+export function localTimestamp(timestamp) {
+  const date = new Date(timestamp);
+  if (!Number.isFinite(date.getTime())) return timestamp;
+  const minutes = -date.getTimezoneOffset();
+  const offset = Math.abs(minutes);
+  const pad = (number) => String(number).padStart(2, '0');
+  const local = new Date(date.getTime() + minutes * 60_000).toISOString().slice(0, -1);
+  return `${local}${minutes < 0 ? '-' : '+'}${pad(Math.floor(offset / 60))}:${pad(offset % 60)}`;
+}
+
 export function saveHandoff(root, h) {
   let id = h.id;
   for (let n = 2; fs.existsSync(file(root, 'handoffs', `${id}.json`)); n++) id = `${h.id}-${n}`;
-  const out = { ...h, id, schema: SCHEMA };
+  const out = { ...h, id, schema: SCHEMA, saved_local_at: localTimestamp(h.created_at) };
   writeJson(file(root, 'handoffs', `${id}.json`), out);
-  writeJson(file(root, 'latest.json'), out);
+  if (!out.task_id) writeJson(file(root, 'latest.json'), out);
+  // Team mode: agent and summarizer handoffs are also written to .tagteam/handoff.json.
+  if (!out.task_id && out.source !== 'auto' && readSettings(root).share) writeSharedHandoff(root, out);
   return out;
 }
 
-export const latestHandoff = (root) => migrate(readJson(file(root, 'latest.json'), null));
+export const localHandoff = (root) => migrate(readJson(file(root, 'latest.json'), null));
+
+export function validateTaskId(id) {
+  if (typeof id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(id)) {
+    throw new Error('Use a task ID of 1–64 lowercase letters, digits, or hyphens, starting with a letter or digit.');
+  }
+  return id;
+}
+
+const sessionFile = (root, sessionId) =>
+  file(root, 'sessions', createHash('sha256').update(sessionId).digest('hex') + '.json');
+
+export function bindSession(root, sessionId, taskId) {
+  writeJson(sessionFile(root, sessionId), { task_id: validateTaskId(taskId) });
+}
+
+export function sessionTask(root, sessionId) {
+  if (typeof sessionId === 'string' && sessionId) return readJson(sessionFile(root, sessionId), null)?.task_id;
+}
+
+// The newest of this machine's latest handoff and the repo's shared one (a teammate's, after a pull).
+export function latestHandoff(root, taskId = process.env.TAGTEAM_TASK) {
+  if (taskId !== undefined) validateTaskId(taskId);
+  let local;
+  if (taskId === undefined) local = localHandoff(root);
+  else {
+    for (const id of listHandoffs(root)) {
+      const h = readHandoff(root, id);
+      if (h?.task_id === taskId && (!local || h.created_at > local.created_at ||
+        (h.created_at === local.created_at && h.id.localeCompare(local.id, 'en', { numeric: true }) > 0))) local = h;
+      if (local && id < local.created_at.replace(/[:.]/g, '-')) break;
+    }
+  }
+  let shared = null;
+  try {
+    shared = readSharedHandoff(root);
+  } catch {}
+  if (shared?.task_id !== taskId) shared = null;
+  if (!shared || (local && local.created_at >= shared.created_at)) return local;
+  return shared;
+}
 
 export function readHandoff(root, id) {
   if (!/^[\w-]+$/.test(id)) throw new Error(`Invalid handoff id: ${id}`);
@@ -186,5 +297,17 @@ export function listHandoffs(root) {
     if (e.code === 'ENOENT') return [];
     throw e;
   }
-  return names.filter((n) => n.endsWith('.json')).sort().reverse().map((n) => n.slice(0, -5));
+  return names.filter((n) => n.endsWith('.json')).map((n) => n.slice(0, -5))
+    .sort((a, b) => b.localeCompare(a, 'en', { numeric: true }));
+}
+
+export function listSessionHandoffs(root, taskId, limit = Infinity) {
+  const matches = [];
+  for (const id of listHandoffs(root)) {
+    const handoff = readHandoff(root, id);
+    if (!handoff || (taskId && handoff.task_id !== taskId)) continue;
+    matches.push(handoff);
+    if (matches.length === limit) break;
+  }
+  return matches;
 }

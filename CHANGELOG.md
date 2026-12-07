@@ -1,5 +1,132 @@
 # Changelog
 
+## 0.7.2 (2026-12-05)
+
+- **Change and remove rules.** `tagteam constraint list` numbers every rule, shared and local, and says which
+  files each one blocks. `tagteam constraint edit <n>` changes the text, paths or enforcement (`--no-paths` keeps a
+  rule as a reminder and stops it blocking files), and `tagteam constraint remove <n>` deletes one. Before this a
+  rule could only be added, so a wrong one meant editing JSON by hand.
+- **Rules that block files say so.** Adding a rule with paths now prints which files agents can no longer edit,
+  and the MCP tool tells agents to leave paths off rules about content. An agent had protected its own
+  `HANDOFF.md` and `docs/**` with a "no secrets in handoffs" rule and then could not update them.
+- When the guard blocks an edit, its message now gives the agent the exact commands to pass on to the user.
+
+## 0.7.1 (2026-12-03)
+
+- **Rules no longer pile up.** Agents restate the project's rules in their own words each time they save a
+  handoff, and only exact repeats were skipped, so one repo collected about 20 copies of three rules. A rule is now
+  a duplicate when its text matches ignoring case and punctuation, when it protects the same paths with the same
+  enforcement, or when nearly all its words are already in a saved rule. A more detailed restatement replaces the
+  shorter one. Duplicates already saved are collapsed when rules are read.
+
+## 0.7.0 (2026-12-03)
+
+- Use `tt session list` to find recent checkpoints by number, local time and next action. Select by row, task name or ID. Restore the newest checkpoint with `tt restore`, or continue the newest task in a separate PowerShell window.
+- Keep named handoffs separate in one checkout. Select the checkout with `--repo`, recover recent messages from a known local session with `tt save --transcript`, and reopen an exact checkpoint in its own task.
+- Capture local checkpoints on prompt submission, after a turn, before compaction and on session end with supported Claude Code and Codex hooks. Structured handoffs can carry evidence with a reference, date and verification status.
+- Updated the locked Windows process-launch dependency `cross-spawn` to 7.1.2 and added a production dependency audit to the release workflow.
+- Added a beginner [Windows user guide](docs/user-guide.md) with setup, recovery and continuation steps.
+
+## 0.6.1 (2026-12-03)
+
+- **The plugin's MCP server failed in folders that are not git repos.** The plugin starts it in every folder
+  Claude Code opens, and it exited outside a repo, so those sessions showed "failed to connect". It now starts
+  everywhere, and outside a repo its tools say that tagteam works per git repository.
+
+## 0.6.0 (2026-12-03)
+
+- **`tagteam setup`.** One command per repo: registers it and wires every agent found on this machine (a command
+  on PATH, or its config folder in your home or the repo). `--agent claude,codex` names them, `--dry-run` shows
+  what it would do. Gemini CLI and Antigravity, which share `~/.gemini`, are told apart.
+- **Claude Code plugin.** `/plugin install tagteam --marketplace MHRabea/tagteam` gives Claude Code the hooks,
+  the MCP server, the skill and `/tagteam:handoff` in every repo, with no per-repo setup. The repo is its own
+  marketplace. Where a repo already runs tagteam's hooks (`tagteam install claude`) or the session was started by
+  `tagteam run`, the plugin's hooks do nothing, so the context is not injected twice. Tested with real Claude Code
+  2.1.330: the context is injected and an edit to a protected path is blocked.
+
+## 0.5.3 (2026-12-01)
+
+- **The session context now fits Claude Code's hook output limit.** Claude Code passes at most 10,000
+  characters of a hook's output to the model; past that it shows only a ~2 KB preview, so a large project
+  memory or a long handoff arrived cut, and the next step could be lost. The context pack now stays under 9,000
+  characters: warnings, rules, pending checks and the next action are kept whole, long handoff lists keep their
+  latest 10 items, and project memory and decisions are cut first. A note says what was shortened. The MCP
+  `get_context` tool still returns everything. Pointed out in a post about the CFQM plugin.
+
+## 0.5.2 (2026-12-01)
+
+Two gaps found by Filopateer Rizk while testing.
+
+- **A pull request could loosen a rule and break it in the same change.** `tagteam check` and the GitHub Action
+  read the shared rules from the branch itself. They now read them from where the branch left the base, so the
+  base's rules always apply. A branch that removes a rule, narrows its paths or makes it warn-only is flagged as a
+  violation of its own: changing the repo's rules needs its own review. New rules a branch adds still apply.
+- **Edits to untracked files were not drift.** The drift check hashed the tracked diff and the list of changed
+  files, but not the contents of files that were never committed. Their contents are now part of the hash (files
+  over 1 MB, or past the first 500, by size and modification time), so editing a new file after the handoff warns
+  the next agent.
+
+## 0.5.1 (2026-11-29)
+
+- **Antigravity.** `tagteam install antigravity` wires the CLI (`agy`), the App and the IDE, which share
+  `.agents/hooks.json`, `.agents/mcp_config.json` and `AGENTS.md`. The context is injected at session start, the
+  edit guard covers `write_to_file`, `replace_file_content`, `multi_replace_file_content` and `run_command`
+  (Antigravity blocks with a JSON `decision`, not an exit code), and the git state is saved after every turn,
+  including one cut short by a usage limit. Built from Antigravity's hook docs; not yet run against a live agy.
+- Auto saves skip a handoff identical to the last auto save (same HEAD, diff and branch), so hooks that fire
+  every turn do not fill the history.
+
+## 0.5.0 (2026-11-29)
+
+- **Four more agents.** `tagteam install gemini|opencode|cline|aider`. Gemini CLI gets the full set: context at
+  session start, auto-saves on compress and exit, MCP, and the edit guard on `write_file`, `replace` and
+  `run_shell_command` (its hook protocol matches Claude Code's). OpenCode gets `AGENTS.md` and MCP in
+  `opencode.json`; Cline a `.clinerules/` file; Aider a `CONVENTIONS.md` block loaded through `.aider.conf.yml`.
+- **Team handoffs.** `tagteam share on` also writes every agent handoff to `.tagteam/handoff.json`, without your
+  messages, transcript path or session id. A teammate who pulls continues from it; the newer of the local and the
+  shared handoff wins.
+- **Pull request comment.** `tagteam report` and the action's `comment: true` post one comment per PR (updated on
+  each push) with the shared handoff, what changed since it and any protected path touched.
+- **`tagteam status --json`** for editors and scripts, and a **VS Code extension** (`vscode/`) that shows in the
+  status bar whether the handoff is fresh, stale or breaking a rule.
+- **Homebrew and Scoop.** Formula and manifest in this repo, generated per release by `npm run packaging` and
+  installed on real macOS and Windows runners in CI.
+- **Benchmark.** `bench/run.mjs` measures whether the next agent continues from the right step, with and without
+  the tagteam context, on five scenarios (Claude Code, Codex, Gemini CLI).
+- **Pending checks.** A handoff can list checks that never ran, each with why (`pending_checks`). They are shown
+  at the top of the next agent's context, in `tagteam show`, in the PR comment and in VS Code, and a handoff that
+  says "tests: pass" while checks are pending is flagged, so a pass cannot read as "verified". Suggested by
+  M.Saleh Mohammad Khani.
+- An Arabic README.
+- The guard also protects `.gemini/settings.json`, which runs the Gemini hook.
+
+## 0.4.0 (2026-11-29)
+
+- **The guard now covers shell commands.** The `PreToolUse` hook also runs on Claude Code's Bash and PowerShell
+  tools and blocks the common ways a command writes, moves or deletes a protected file: redirections, `tee`,
+  `sed -i`, `perl -i`, `rm`, `mv`, `cp`, `dd of=`, `git checkout --` / `restore` / `rm`, and PowerShell's
+  `Set-Content`, `Out-File`, `Remove-Item` and friends. A folder that holds protected files (`rm -rf src`) or a
+  glob that reaches them counts too; heredoc bodies and input redirections do not, and `cd` is followed.
+  Tested with real Claude Code. Run `tagteam install claude` again in a repo to pick up the new hook matcher.
+
+## 0.3.3 (2026-11-29)
+
+Security: the edit guard could be bypassed. Found in a review.
+
+- **Letter case.** On Windows and macOS, `SRC/Payments/gateway.js` is the same file as `src/payments/gateway.js`,
+  but did not match the rule `src/payments/**`. Matching now ignores case on those systems.
+- **Symlinks.** A symlinked folder inside the repo could reach a protected path. The guard now resolves the real
+  path, including for files that do not exist yet.
+- **The agent could switch the guard off.** `tagteam guard off` now refuses to run without a terminal (agents run
+  commands without one), and the block message no longer names it. While a rule is active, agents also cannot
+  edit tagteam's own rules and settings, the repo's `.tagteam/` folder, or the `.claude/settings*.json` that
+  runs the hook.
+
+## 0.3.2 (2026-11-29)
+
+- `tagteam --version` (and `-v`) prints the installed version. An unknown flag now prints one readable line
+  instead of a Node stack trace, and still never fails an agent hook.
+
 ## 0.3.1 (2026-11-28)
 
 Fixes found by a live end-to-end run: real Claude Code → real Codex 0.172 → real Claude Code on one task.

@@ -20,6 +20,7 @@ tagteam saves a structured, git-verified handoff per repo so the next session (t
 - The user states a lasting rule ("don't touch the gateway", "no new dependencies"): call `add_constraint` with the rule and, when it protects specific files, `paths` globs. Pass `shared: true` only when the user wants the rule for the whole team: it goes into `.tagteam/constraints.json` in the repo, where teammates and CI (`tagteam check`) see it.
 - You and the user settle a design choice: call `add_decision` with the decision and why.
 - Stable facts about the project (architecture, conventions, how to run things) belong in `update_memory`, not in a handoff.
+- After a meaningful milestone, save a structured handoff using the selected task ID. Record external findings in `evidence` with their status, date, and source.
 
 ## Before you stop, and when the context gets long
 
@@ -31,6 +32,7 @@ Call `save_handoff`. Fill it from what actually happened, not from plans:
 - `next_action`: ONE concrete step someone can start without reading this session.
 - `known_issues`: failing tests by name, errors quoted exactly, open questions.
 - `tests`: the last command you ran and its real result (`pass`, `fail`, or `not_run`).
+- `pending_checks`: each check still to run before the work can be trusted, with why it has not run (`{ check, why }`). A pass only covers what ran, so list these even when tests pass.
 
 If `save_handoff` answers with "Gaps the next agent will hit", fill in the ones you know and save again. Never invent progress or test results. Save a handoff before a long-running or risky step too: if the session dies, the next agent starts from there.
 

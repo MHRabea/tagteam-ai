@@ -39,15 +39,19 @@ test('log lists the newest 20 by default, a custom limit, or every handoff', () 
   }
 });
 
-test('log rejects limits that are not positive whole numbers', () => {
+test('log rejects limits that are not positive integers', () => {
   const root = makeRepo();
-  const inlineLimits = ['', '0', '-1', '2.5', '2x', '1e2', ' 5', '5\n'].map((value) => [`--limit=${value}`]);
-  for (const args of [...inlineLimits, ['--limit', '-1']]) {
-    const result = cli(root, ['log', ...args]);
+  for (const value of ['', '0', '-1', '2.5', '2x', '1e2', ' 5', '5\n', '9007199254740993']) {
+    const result = cli(root, ['log', `--limit=${value}`]);
     assert.equal(result.status, 1, result.stderr);
     assert.equal(result.stdout, '');
-    assert.equal(result.stderr, 'tagteam: --limit must be a positive whole number.\n');
+    assert.equal(result.stderr, 'tagteam: --limit must be a positive integer.\n');
   }
+  // A separate negative value is a usage error from the option parser.
+  const result = cli(root, ['log', '--limit', '-1']);
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, '');
+  assert.match(result.stderr, /^tagteam: Option '--limit'[^]*Run "tagteam --help" for usage\.\n$/);
 });
 
 test('log rejects combining --limit and --all', () => {
@@ -57,7 +61,7 @@ test('log rejects combining --limit and --all', () => {
   assert.match(result.stderr, /--limit and --all cannot be used together/);
 });
 
-test('log options are rejected before dispatch for other commands and bare invocations', () => {
+test('list options are rejected before dispatch for other commands and bare invocations', () => {
   const root = makeRepo();
   const home = tmp('tagteam-log-options-');
   // A configured summarizer-only profile exercises bare dispatch without an agent executable.
@@ -71,7 +75,11 @@ test('log options are rejected before dispatch for other commands and bare invoc
     const result = cli(root, args, { TAGTEAM_HOME: home });
     assert.equal(result.status, 1, result.stdout + result.stderr);
     assert.equal(result.stdout, '');
-    assert.equal(result.stderr, `tagteam: ${flag} can only be used with tagteam log.\n`);
+    assert.equal(result.stderr, `tagteam: ${flag} can only be used with tagteam log or tagteam session list.\n`);
+  }
+  for (const args of [['session', 'list', '--limit', '2'], ['sessions', '--all']]) {
+    const result = cli(root, args, { TAGTEAM_HOME: home });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
   }
 });
 
@@ -81,7 +89,7 @@ test('log options preserve explicit help behavior', () => {
     const result = cli(root, args);
     assert.equal(result.status, 0, result.stderr);
     assert.equal(result.stderr, '');
-    assert.match(result.stdout, /tagteam log \[--limit <n> \| --all\]/);
+    assert.match(result.stdout, /tagteam log \[--limit N \| --all\]/);
   }
 });
 
@@ -213,4 +221,19 @@ test('detectLimit: Codex error events', () => {
   assert.match(detectLimit(jsonl([msg('assistant', 'working'), { type: 'event_msg', payload: { type: 'error', message: "You've hit your usage limit. Try again later." } }])), /usage limit/);
   assert.equal(detectLimit(jsonl([{ type: 'event_msg', payload: { type: 'error', message: 'stream disconnected' } }])), null);
   assert.equal(detectLimit(jsonl([{ type: 'event_msg', payload: { type: 'error', message: 'rate limit' } }, msg('assistant', 'recovered and finished')])), null);
+});
+
+test('cli: --version prints the package version; a bad flag is one readable line, and never fails a hook', () => {
+  const root = tmp('cli-version');
+  const { version } = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  for (const flag of ['--version', '-v']) {
+    const r = cli(root, [flag]);
+    assert.equal(r.status, 0);
+    assert.equal(r.stdout.trim(), version);
+  }
+  const bad = cli(root, ['--bogus']);
+  assert.equal(bad.status, 1);
+  assert.match(bad.stderr, /Unknown option '--bogus'/);
+  assert.doesNotMatch(bad.stderr, /at parseArgs|node:internal/);
+  assert.equal(cli(root, ['resume', '--hook', '--bogus']).status, 0);
 });
