@@ -404,7 +404,9 @@ tool `delegate_task`, keeps working, and reads the result with `delegate_status`
 
 A worktree starts without installed dependencies, and Codex's sandbox usually has no network to install them. Pass
 `--setup "npm ci"` (or set `"setup"` under `"delegate"`) and tagteam runs it in the worktree before Codex starts, so
-Codex can run the tests too. Other settings under `"delegate"`: `to` (profile, default `codex`), `timeoutMin` (30),
+Codex can run the tests too. On Windows, Codex's sandbox often cannot run Node below `C:Users<you>` (`EPERM ... lstat`),
+so a repo on another path gets its worktrees next to it, in `.tagteam-worktrees`. If your repo is below
+`C:Users<you>`, set `TAGTEAM_HOME` to a folder outside it. Other settings under `"delegate"`: `to` (profile, default `codex`), `timeoutMin` (30),
 `sandbox` (Codex sandbox mode, default `workspace-write`).
 
 ## Security and privacy

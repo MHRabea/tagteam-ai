@@ -10,7 +10,7 @@ import { tmp, makeRepo, write, commit } from './helpers.js';
 import * as store from '../src/store.js';
 import { git } from '../src/git.js';
 import { buildProfile, saveProfile, writeConfig, readConfig } from '../src/profiles.js';
-import { delegate, preflight, readDelegation, renderDelegation, delegateSettings, outOfScope, briefFields, branchFor } from '../src/delegate.js';
+import { delegate, preflight, readDelegation, renderDelegation, delegateSettings, outOfScope, briefFields, branchFor, worktreeFor } from '../src/delegate.js';
 
 const FAKE = fileURLToPath(new URL('./fixtures/fake-codex-delegate.cjs', import.meta.url));
 const CLI = fileURLToPath(new URL('../src/cli.js', import.meta.url));
@@ -66,6 +66,19 @@ test('scope and brief helpers', () => {
   const f = briefFields('Add retry tests\nCover backoff()', ['test/**']);
   assert.equal(f.task.title, 'Add retry tests');
   assert.match(f.next_action, /Only change files matching: test\/\*\*/);
+});
+
+test("on Windows, worktrees stay out of the user's profile unless the repo is in it", () => {
+  const at = (platform, userHome) => worktreeFor(root, 't', { platform, userHome });
+  const usual = path.join(store.home(), 'worktrees', store.projectId(root), 't');
+  const beside = path.join(path.dirname(root), '.tagteam-worktrees', store.projectId(root), 't');
+  assert.equal(at('win32', store.home()), beside); // tagteam's data in the profile, the repo elsewhere
+  assert.equal(at('win32', path.dirname(root)), usual); // both in the profile: no better place
+  assert.equal(at('win32', tmp('tagteam-other-')), usual); // TAGTEAM_HOME already outside it
+  assert.equal(at('linux', store.home()), usual);
+  // Never inside another repo, where it would show up as an untracked folder.
+  const nested = path.join(root, 'sub');
+  assert.equal(worktreeFor(nested, 't', { platform: 'win32', userHome: store.home() }), path.join(store.home(), 'worktrees', store.projectId(nested), 't'));
 });
 
 test('preflight refuses before any branch exists', () => {

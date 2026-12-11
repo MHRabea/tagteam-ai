@@ -4,6 +4,7 @@
 // the files it changed, the rules those files break, files outside the allowed scope, and the result of the test
 // command the user configured (never one the delegate wrote). Nothing is merged: the branch is left for review.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import * as store from './store.js';
@@ -17,7 +18,21 @@ import { redact } from './redact.js';
 export const DEFAULTS = { to: 'codex', timeoutMin: 30, sandbox: 'workspace-write' };
 
 export const branchFor = (taskId) => `tagteam/delegate/${taskId}`;
-export const worktreeFor = (root, taskId) => path.join(store.home(), 'worktrees', store.projectId(root), taskId);
+const inside = (dir, p) => {
+  const rel = path.relative(dir, p);
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
+};
+
+// Worktrees live in ~/.tagteam, except on Windows for a repo outside the user's profile: those go next to the repo.
+// Codex's Windows sandbox needs a permission on C:Users<name> that Codex often fails to grant (its sandbox log says
+// "failed to grant non-inheriting read-attributes ACE on user profile"). Node then dies with "EPERM: lstat
+// 'C:Users<name>'" on any script below it, so the delegate cannot run its tests.
+export function worktreeFor(root, taskId, { platform = process.platform, userHome = os.homedir() } = {}) {
+  const usual = path.join(store.home(), 'worktrees');
+  const parent = path.dirname(root);
+  const beside = platform === 'win32' && inside(userHome, usual) && !inside(userHome, root) && !gitRoot(parent);
+  return path.join(beside ? path.join(parent, '.tagteam-worktrees') : usual, store.projectId(root), taskId);
+}
 const recordFile = (root, taskId) => path.join(store.projectDir(root), 'delegations', `${taskId}.json`);
 export const readDelegation = (root, taskId) => store.readJson(recordFile(root, taskId), null);
 
