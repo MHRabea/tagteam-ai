@@ -7,7 +7,7 @@ import * as store from './store.js';
 import { gitRoot, remoteUrl } from './git.js';
 import { redact, redactDeep } from './redact.js';
 import { capture, contextPack, handoffFields, HandoffInput, handoffGaps } from './handoff.js';
-import { readFileSync, openSync, closeSync, mkdirSync } from 'node:fs';
+import { appendFileSync, readFileSync, openSync, closeSync, mkdirSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -127,7 +127,7 @@ export async function startMcp(cwd) {
       description:
         'Hand ONE well-bounded coding task (write tests for a module, a self-contained refactor, a migration, a second implementation to compare) to another agent: Codex, on the user\'s ChatGPT login or OpenAI key, as set in their tagteam profiles. It runs in its own git worktree on branch tagteam/delegate/<task_id>, so your checkout is untouched, and uses the user\'s ChatGPT or OpenAI quota. Returns at once; call delegate_status for the result. tagteam then reports the files it changed, any rule it broke, files outside allowed_paths and the result of the user\'s configured test command. Nothing is merged: review the branch and tell the user. Use it only when the user asked to hand work to ChatGPT or Codex, or agreed when you offered.',
       inputSchema: {
-        brief: z.string().min(1).describe('What the delegate should do, with the files involved and what "done" means. It sees the repo and its tagteam rules, not this conversation.'),
+        brief: z.string().min(1).max(20_000).describe('What the delegate should do, with the files involved and what "done" means. It sees the repo and its tagteam rules, not this conversation.'),
         task_id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/).describe('Short name for this delegation; also the branch name suffix'),
         allowed_paths: z.array(z.string()).optional().describe('Globs the delegate may change, e.g. ["test/**"]. Changes elsewhere fail the result.'),
         to: z.string().optional().describe('tagteam profile to delegate to (default from the user\'s settings, usually codex)'),
@@ -147,6 +147,7 @@ export async function startMcp(cwd) {
       if (to) args.push('--to', to);
       if (allowed_paths?.length) args.push('--paths', allowed_paths.join(','));
       const child = spawn(process.execPath, [...args, '--', brief], { cwd: root, env: process.env, detached: true, windowsHide: true, stdio: ['ignore', out, out] });
+      child.on('error', (e) => appendFileSync(path.join(dir, `${task_id}.cli.log`), `${e.message}\n`)); // must not take the server down
       child.unref();
       closeSync(out);
       return text(`Delegation "${task_id}" started on branch tagteam/delegate/${task_id}. Call delegate_status with task_id "${task_id}" for the result; it can take several minutes.`);

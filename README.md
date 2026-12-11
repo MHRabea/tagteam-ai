@@ -402,8 +402,9 @@ tool `delegate_task`, keeps working, and reads the result with `delegate_status`
    `~/.tagteam/profiles.json`), never one the delegate wrote. It compares that with what the delegate claims.
 3. **Nothing merged.** The branch waits for review; the report gives the diff, merge and clean-up commands.
 
-A worktree starts without installed dependencies, so make the test command install them if needed
-(`"npm ci && npm test"`). Other settings under `"delegate"`: `to` (profile, default `codex`), `timeoutMin` (30),
+A worktree starts without installed dependencies, and Codex's sandbox usually has no network to install them. Pass
+`--setup "npm ci"` (or set `"setup"` under `"delegate"`) and tagteam runs it in the worktree before Codex starts, so
+Codex can run the tests too. Other settings under `"delegate"`: `to` (profile, default `codex`), `timeoutMin` (30),
 `sandbox` (Codex sandbox mode, default `workspace-write`).
 
 ## Security and privacy
