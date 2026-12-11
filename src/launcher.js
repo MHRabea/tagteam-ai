@@ -16,6 +16,7 @@ import { summarize } from './summarize.js';
 
 const CLI = fileURLToPath(new URL('./cli.js', import.meta.url));
 const TEMPLATE = fileURLToPath(new URL('../templates/handoff.md', import.meta.url));
+const DELEGATE_TEMPLATE = fileURLToPath(new URL('../templates/delegate.md', import.meta.url));
 export const SKILL = fileURLToPath(new URL('../templates/skill/SKILL.md', import.meta.url));
 const toml = (s) => JSON.stringify(s); // a JSON string is a valid TOML basic string
 
@@ -86,6 +87,7 @@ export function claudeRuntime(root) {
   // and nothing is written into the user's repo.
   const config = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
   installUserFile(path.join(config, 'commands', 'handoff.md'), TEMPLATE, /\b(tagteam|acm) capture --json/);
+  installUserFile(path.join(config, 'commands', 'delegate.md'), DELEGATE_TEMPLATE, 'tagteam delegate --task');
   installUserFile(path.join(config, 'skills', 'tagteam', 'SKILL.md'), SKILL, 'name: tagteam');
   return { settings, mcp };
 }

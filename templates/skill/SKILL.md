@@ -36,6 +36,10 @@ Call `save_handoff`. Fill it from what actually happened, not from plans:
 
 If `save_handoff` answers with "Gaps the next agent will hit", fill in the ones you know and save again. Never invent progress or test results. Save a handoff before a long-running or risky step too: if the session dies, the next agent starts from there.
 
+## Handing a task to another agent
+
+When the user asks to hand part of the work to ChatGPT or Codex, or agrees when you offer, call `delegate_task` with a self-contained `brief`, a short `task_id` and, when the task should stay in one area, `allowed_paths`. It runs on its own branch in its own worktree, so keep working. Call `delegate_status` for the result, tell the user what it reports (files changed, rule hits, out-of-scope files, test result), and review the branch's diff before suggesting a merge. Never merge it without the user's go-ahead. Good tasks to hand off are independent and checkable: tests for a module, a self-contained refactor, a second implementation to compare.
+
 ## Before committing
 
 Run `tagteam status` (or `tagteam check --base main` to check the whole branch against the constraints). Exit code 2 means drift or a guardrail hit: show the user the warnings and do not commit files that break a constraint without their go-ahead.

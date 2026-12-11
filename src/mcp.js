@@ -7,7 +7,12 @@ import * as store from './store.js';
 import { gitRoot, remoteUrl } from './git.js';
 import { redact, redactDeep } from './redact.js';
 import { capture, contextPack, handoffFields, HandoffInput, handoffGaps } from './handoff.js';
-import { readFileSync } from 'node:fs';
+import { readFileSync, openSync, closeSync, mkdirSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+
+const CLI = fileURLToPath(new URL('./cli.js', import.meta.url));
 
 const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 
@@ -111,6 +116,59 @@ export async function startMcp(cwd) {
         return `${id}  ${h.source}  ${h.reason}  ${h.task?.title ?? '-'}`;
       });
       return text(rows.join('\n') || 'No handoffs yet.');
+    }),
+  );
+
+  // Delegation runs in its own tagteam process, so a long Codex run never blocks this server or outlives a tool
+  // call's timeout. The agent starts it here and asks for the result with delegate_status.
+  server.registerTool(
+    'delegate_task',
+    {
+      description:
+        'Hand ONE well-bounded coding task (write tests for a module, a self-contained refactor, a migration, a second implementation to compare) to another agent: Codex, on the user\'s ChatGPT login or OpenAI key, as set in their tagteam profiles. It runs in its own git worktree on branch tagteam/delegate/<task_id>, so your checkout is untouched, and uses the user\'s ChatGPT or OpenAI quota. Returns at once; call delegate_status for the result. tagteam then reports the files it changed, any rule it broke, files outside allowed_paths and the result of the user\'s configured test command. Nothing is merged: review the branch and tell the user. Use it only when the user asked to hand work to ChatGPT or Codex, or agreed when you offered.',
+      inputSchema: {
+        brief: z.string().min(1).describe('What the delegate should do, with the files involved and what "done" means. It sees the repo and its tagteam rules, not this conversation.'),
+        task_id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/).describe('Short name for this delegation; also the branch name suffix'),
+        allowed_paths: z.array(z.string()).optional().describe('Globs the delegate may change, e.g. ["test/**"]. Changes elsewhere fail the result.'),
+        to: z.string().optional().describe('tagteam profile to delegate to (default from the user\'s settings, usually codex)'),
+      },
+    },
+    repo(async ({ brief, task_id, allowed_paths, to }) => {
+      const { preflight } = await import('./delegate.js');
+      try {
+        preflight(root, { brief, taskId: task_id, to });
+      } catch (e) {
+        return text(`Not started: ${e.message}`);
+      }
+      const dir = path.join(store.projectDir(root), 'delegations');
+      mkdirSync(dir, { recursive: true });
+      const out = openSync(path.join(dir, `${task_id}.cli.log`), 'w');
+      const args = [CLI, 'delegate', '--repo', root, '--task', task_id];
+      if (to) args.push('--to', to);
+      if (allowed_paths?.length) args.push('--paths', allowed_paths.join(','));
+      const child = spawn(process.execPath, [...args, '--', brief], { cwd: root, env: process.env, detached: true, windowsHide: true, stdio: ['ignore', out, out] });
+      child.unref();
+      closeSync(out);
+      return text(`Delegation "${task_id}" started on branch tagteam/delegate/${task_id}. Call delegate_status with task_id "${task_id}" for the result; it can take several minutes.`);
+    }),
+  );
+
+  server.registerTool(
+    'delegate_status',
+    {
+      description: 'Result of a delegate_task run: still running, or the files changed, rule hits, scope check and test result. Report the outcome to the user and review the branch before merging anything.',
+      inputSchema: { task_id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/) },
+    },
+    repo(async ({ task_id }) => {
+      const { readDelegation, renderDelegation } = await import('./delegate.js');
+      const r = readDelegation(root, task_id);
+      if (r) return text(renderDelegation(r));
+      let out = null;
+      try {
+        out = readFileSync(path.join(store.projectDir(root), 'delegations', `${task_id}.cli.log`), 'utf8').trim();
+      } catch {}
+      if (out === null) return text(`No delegation named "${task_id}" in this repo.`);
+      return text(out ? `Delegation "${task_id}" did not start: ${redact(out).slice(-1000)}` : `Delegation "${task_id}" is starting. Check again shortly.`);
     }),
   );
 
