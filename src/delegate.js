@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import * as store from './store.js';
-import { git, tryGit, gitState, filesChangedInRange, untrackedFiles } from './git.js';
+import { git, tryGit, gitRoot, gitState, filesChangedInRange, untrackedFiles } from './git.js';
 import { capture, checkGuardrails, matchesPath } from './handoff.js';
 import { readConfig, decryptKey, needsKey } from './profiles.js';
 import { buildLaunch, resolveCommand } from './launcher.js';
@@ -130,13 +130,16 @@ export function preflight(root, { brief, taskId, to, test, timeoutMin } = {}) {
 }
 
 export async function delegate(root, { brief, taskId, to, allowedPaths = [], test, timeoutMin, log = console.log } = {}) {
-  const { settings, p, key, timeoutMs, base, branch, wt, ...pf } = preflight(root, { brief, taskId, to, test, timeoutMin });
+  const { settings, p, key, timeoutMs, base, branch, wt: wtPath, ...pf } = preflight(root, { brief, taskId, to, test, timeoutMin });
   taskId = pf.taskId;
 
   // The caller's rules, read before the delegate runs, so it cannot loosen them by editing them.
   const rules = store.allConstraints(root);
-  fs.mkdirSync(path.dirname(wt), { recursive: true });
-  git(root, 'worktree', 'add', '-q', '-b', branch, wt, base);
+  fs.mkdirSync(path.dirname(wtPath), { recursive: true });
+  git(root, 'worktree', 'add', '-q', '-b', branch, wtPath, base);
+  // Use the path git reports. An agent in the worktree finds its repo with git too, and tagteam keys a project by
+  // its path, so a spelling through a symlink (macOS /var -> /private/var) would file its handoff elsewhere.
+  const wt = gitRoot(wtPath) ?? wtPath;
 
   // The worktree is its own tagteam project: give it the caller's local rules and decisions, then the brief.
   store.ensureProject(wt);

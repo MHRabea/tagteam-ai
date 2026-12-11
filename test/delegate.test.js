@@ -82,6 +82,13 @@ test('preflight refuses before any branch exists', () => {
 });
 
 test('a clean delegation: own worktree and branch, headless Codex, measured result', async () => {
+  // TAGTEAM_HOME behind a symlink, as macOS's temp folder (/var -> /private/var) and some home folders are: the
+  // worktree's handoffs must land in one project whichever spelling of its path git and tagteam use.
+  const real = tmp('tagteam-home-real-');
+  const link = path.join(tmp('tagteam-home-link-'), 'home');
+  fs.symlinkSync(real, link, win ? 'junction' : 'dir');
+  process.env.TAGTEAM_HOME = link;
+  saveProfile('codex', buildProfile('codex'), null);
   process.env.FAKE_DELEGATE_WRITES = JSON.stringify({ 'test/retry.test.js': 'test("backoff", () => {});\n' });
   process.env.FAKE_DELEGATE_HANDOFF = JSON.stringify({
     task: { title: 'Retry tests' },
