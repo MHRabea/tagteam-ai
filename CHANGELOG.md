@@ -5,8 +5,8 @@
 - **`tagteam delegate`: hand one task to ChatGPT.** Codex runs headless on your ChatGPT login or OpenAI key, in its
   own git worktree and branch, while your agent keeps working. tagteam then reports the files it changed, rule
   hits, files outside `--paths` and the result of your own test command, compared with what the delegate claims.
-  Nothing is merged. Agents start it themselves through the new MCP tools `delegate_task` and `delegate_status`,
-  or the `/delegate` command in Claude Code.
+  `--setup "npm ci"` installs dependencies in the worktree first. Nothing is merged. Agents start it
+  themselves through the new MCP tools `delegate_task` and `delegate_status`, or the `/delegate` command in Claude Code.
 - **One less setup step.** `tagteam setup` now adds `claude` and `codex` profiles on your own logins when it finds
   those agents, so `tagteam profile add` is only needed for API keys and other providers.
 

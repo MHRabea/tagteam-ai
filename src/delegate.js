@@ -4,6 +4,7 @@
 // the files it changed, the rules those files break, files outside the allowed scope, and the result of the test
 // command the user configured (never one the delegate wrote). Nothing is merged: the branch is left for review.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import * as store from './store.js';
@@ -17,28 +18,47 @@ import { redact } from './redact.js';
 export const DEFAULTS = { to: 'codex', timeoutMin: 30, sandbox: 'workspace-write' };
 
 export const branchFor = (taskId) => `tagteam/delegate/${taskId}`;
-export const worktreeFor = (root, taskId) => path.join(store.home(), 'worktrees', store.projectId(root), taskId);
+const inside = (dir, p) => {
+  const rel = path.relative(dir, p);
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
+};
+
+// Worktrees live in ~/.tagteam, except on Windows for a repo outside the user's profile: those go next to the repo.
+// Codex's Windows sandbox needs a permission on C:\Users\<name> that Codex often fails to grant (its sandbox log says
+// "failed to grant non-inheriting read-attributes ACE on user profile"). Node then dies with "EPERM: lstat
+// 'C:\Users\<name>'" on any script below it, so the delegate cannot run its tests.
+export function worktreeFor(root, taskId, { platform = process.platform, userHome = os.homedir() } = {}) {
+  const usual = path.join(store.home(), 'worktrees');
+  const parent = path.dirname(root);
+  const beside = platform === 'win32' && inside(userHome, usual) && !inside(userHome, root) && !gitRoot(parent);
+  return path.join(beside ? path.join(parent, '.tagteam-worktrees') : usual, store.projectId(root), taskId);
+}
 const recordFile = (root, taskId) => path.join(store.projectDir(root), 'delegations', `${taskId}.json`);
 export const readDelegation = (root, taskId) => store.readJson(recordFile(root, taskId), null);
 
 // Delegation settings: built-in defaults, then "delegate" in ~/.tagteam/profiles.json, then command-line options.
 export function delegateSettings(cfg, opts = {}) {
   const s = { ...DEFAULTS, ...(cfg.delegate ?? {}) };
-  for (const k of ['to', 'test', 'timeoutMin', 'sandbox']) if (opts[k] !== undefined) s[k] = opts[k];
+  for (const k of ['to', 'test', 'setup', 'timeoutMin', 'sandbox']) if (opts[k] !== undefined) s[k] = opts[k];
   return s;
+}
+
+// What the delegate is asked to do: the brief, its scope and how to finish.
+export function instruction(brief, allowedPaths = []) {
+  const scope = allowedPaths.length
+    ? ` Only change files matching: ${allowedPaths.join(', ')}. Files outside them will be flagged and the result rejected.`
+    : '';
+  return `${brief.trim()}${scope} Work only in this checkout. Save a handoff with what you did, the tests you ran and their real result before you stop.`;
 }
 
 // The brief the delegate starts from, saved as the first handoff of its own worktree.
 export function briefFields(brief, allowedPaths = []) {
   const text = brief.trim();
-  const scope = allowedPaths.length
-    ? ` Only change files matching: ${allowedPaths.join(', ')}. Files outside them will be flagged and the result rejected.`
-    : '';
   return {
     task: { title: text.split('\n')[0].slice(0, 120), goal: text, acceptance: [] },
     completed: [],
     in_progress: [],
-    next_action: `${text}${scope} Work only in this checkout. Save a handoff with what you did, the tests you ran and their real result before you stop.`,
+    next_action: instruction(text, allowedPaths),
     known_issues: [],
     pending_checks: [],
     decisions: [],
@@ -47,16 +67,36 @@ export function briefFields(brief, allowedPaths = []) {
 }
 
 // Codex runs headless with `codex exec`. The launcher already builds the provider and MCP flags for `codex`;
-// exec mode only needs a sandbox that lets it write inside the worktree.
-export function headlessSpec(spec, settings) {
-  return { ...spec, args: ['exec', '--sandbox', settings.sandbox, ...spec.args] };
+// exec mode only needs a sandbox that lets it write inside the worktree. The prompt (buildLaunch's last argument)
+// goes in on stdin, followed by the whole task: the context pack is cut to fit a size limit, which would drop the
+// end of a long brief, and Windows limits a command line to 32,767 characters.
+export function headlessSpec(spec, settings, task) {
+  return {
+    ...spec,
+    args: ['exec', '--sandbox', settings.sandbox, ...spec.args.slice(0, -1), '-'],
+    input: `${spec.args.at(-1)}\n\n# Your task, in full\n\n${task}\n`,
+  };
 }
+
+// The last error Codex printed, so a failed login or a bad model name shows up in the report and not only in the log.
+export function lastError(logFile) {
+  try {
+    return fs.readFileSync(logFile, 'utf8').split(/\r?\n/).filter((l) => /^error\b/i.test(l)).at(-1)?.slice(0, 300) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+// A worktree has no installed dependencies, and the sandbox usually has no network to install them with.
+const depsMissing = (wt) => fs.existsSync(path.join(wt, 'package-lock.json')) && !fs.existsSync(path.join(wt, 'node_modules'));
 
 function runHeadless(spec, cwd, { timeoutMs, logFile }) {
   return new Promise((resolve, reject) => {
     fs.mkdirSync(path.dirname(logFile), { recursive: true });
     const out = fs.openSync(logFile, 'w');
-    const child = spawn(spec.cmd, [...spec.pre, ...spec.args], { cwd, env: spec.env, stdio: ['ignore', out, out], shell: spec.shell ?? false });
+    const child = spawn(spec.cmd, [...spec.pre, ...spec.args], { cwd, env: spec.env, stdio: ['pipe', out, out], shell: spec.shell ?? false });
+    child.stdin.on('error', () => {}); // Codex may exit before reading all of it; its exit code tells
+    child.stdin.end(spec.input);
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
@@ -99,13 +139,13 @@ export function outOfScope(files, allowedPaths = []) {
 }
 
 // Everything that can be checked before a branch or worktree exists. Throws with a message for the user.
-export function preflight(root, { brief, taskId, to, test, timeoutMin } = {}) {
+export function preflight(root, { brief, taskId, to, test, setup, timeoutMin } = {}) {
   if (!brief?.trim()) throw new Error('Give the delegate a brief: tagteam delegate --task <id> "what to do"');
   if (!taskId) throw new Error('Name the delegated task with --task <id>; it becomes the branch tagteam/delegate/<id>.');
   taskId = store.validateTaskId(taskId);
 
   const cfg = readConfig();
-  const settings = delegateSettings(cfg, { to, test, timeoutMin });
+  const settings = delegateSettings(cfg, { to, test, setup, timeoutMin });
   const p = cfg.profiles[settings.to];
   if (!p) throw new Error(`No profile named "${settings.to}". Add one with: tagteam profile add codex (ChatGPT login) or tagteam profile add openai --key`);
   if (p.agent !== 'codex') throw new Error(`Delegation runs Codex for now; "${settings.to}" runs ${p.agent}. Use a codex or openai profile.`);
@@ -129,8 +169,8 @@ export function preflight(root, { brief, taskId, to, test, timeoutMin } = {}) {
   return { taskId, settings, p, key, timeoutMs, base: now.head, branch, wt };
 }
 
-export async function delegate(root, { brief, taskId, to, allowedPaths = [], test, timeoutMin, log = console.log } = {}) {
-  const { settings, p, key, timeoutMs, base, branch, wt: wtPath, ...pf } = preflight(root, { brief, taskId, to, test, timeoutMin });
+export async function delegate(root, { brief, taskId, to, allowedPaths = [], test, setup, timeoutMin, log = console.log } = {}) {
+  const { settings, p, key, timeoutMs, base, branch, wt: wtPath, ...pf } = preflight(root, { brief, taskId, to, test, setup, timeoutMin });
   taskId = pf.taskId;
 
   // The caller's rules, read before the delegate runs, so it cannot loosen them by editing them.
@@ -148,6 +188,12 @@ export async function delegate(root, { brief, taskId, to, allowedPaths = [], tes
   const fields = briefFields(brief, allowedPaths);
   const started = Date.now();
   const logFile = path.join(store.projectDir(root), 'delegations', `${taskId}.log`);
+  // Before Codex has run: take the worktree and branch away again.
+  const undo = () => {
+    tryGit(root, 'worktree', 'remove', '--force', wt);
+    tryGit(root, 'branch', '-D', branch);
+    fs.rmSync(recordFile(root, taskId), { force: true });
+  };
   // buildLaunch reads the task from the environment. Set it only while the launch is built (synchronously),
   // so nothing else in this process sees the delegate's task while Codex runs.
   const prevTask = process.env.TAGTEAM_TASK;
@@ -155,11 +201,9 @@ export async function delegate(root, { brief, taskId, to, allowedPaths = [], tes
   try {
     process.env.TAGTEAM_TASK = taskId;
     capture(wt, { source: 'agent', reason: 'delegate', agent: 'tagteam delegate', taskId, fields });
-    spec = headlessSpec(buildLaunch(p, wt, key, settings.to), settings);
+    spec = headlessSpec(buildLaunch(p, wt, key, settings.to), settings, instruction(brief, allowedPaths));
   } catch (e) {
-    // Nothing has run yet: take the empty worktree and branch away again.
-    tryGit(root, 'worktree', 'remove', '--force', wt);
-    tryGit(root, 'branch', '-D', branch);
+    undo();
     throw e;
   } finally {
     if (prevTask === undefined) delete process.env.TAGTEAM_TASK;
@@ -168,6 +212,16 @@ export async function delegate(root, { brief, taskId, to, allowedPaths = [], tes
   store.writeJson(recordFile(root, taskId), { task_id: taskId, to: settings.to, state: 'running', pid: process.pid, started_at: new Date(started).toISOString(), branch, worktree: wt, log: logFile });
   log(`▶ tagteam: delegating "${fields.task.title}" to ${settings.to} on branch ${branch}`);
   log(`  worktree: ${wt}\n  log: ${logFile}`);
+  if (settings.setup) {
+    log(`… tagteam: preparing the worktree: ${settings.setup}`);
+    const s = runTests(wt, settings.setup);
+    const dirty = s.code === 0 ? gitState(wt).dirty_files : [];
+    if (s.code !== 0 || s.timedOut || dirty.length) {
+      undo();
+      if (dirty.length) throw new Error(`The setup command changed files in the repo (${dirty.slice(0, 5).join(', ')}), which would be mixed up with the delegate's work. Ignore them in .gitignore or use another command (for npm: npm ci).`);
+      throw new Error(`The setup command failed, so nothing was delegated: ${settings.setup} (${s.timedOut ? 'timed out' : s.error ?? `exit ${s.code}`})`);
+    }
+  }
   const run = await runHeadless(spec, wt, { timeoutMs, logFile });
 
   const committed = commitLeftovers(wt, fields.task.title);
@@ -213,6 +267,10 @@ export async function delegate(root, { brief, taskId, to, allowedPaths = [], tes
     out_of_scope: scope,
     tests,
     handoff: handoff ? { id: handoff.id, next_action: handoff.next_action, completed: handoff.completed, known_issues: handoff.known_issues } : null,
+    error: run.code !== 0 && !run.timedOut ? lastError(logFile) : null,
+    hint: tests?.actual === 'fail' && !settings.setup && depsMissing(wt)
+      ? 'Dependencies are not installed in the worktree, so this may not be the delegate\'s fault. Pass --setup "npm ci", or set "delegate": { "setup": "npm ci" } in profiles.json.'
+      : null,
     ok: problems.length === 0,
     problems,
     log: logFile,
@@ -241,11 +299,13 @@ export function renderDelegation(r) {
   out.push(r.ok
     ? `✓ tagteam delegate: ${r.to} finished "${r.task_id}" on branch ${r.branch}. Review it before merging.`
     : `✗ tagteam delegate: ${r.to} on "${r.task_id}": ${r.problems.join('; ')}. Branch ${r.branch} is kept for a look.`);
+  if (r.error) out.push(`✗ Its last error: ${r.error}${/\b401\b|not logged in/i.test(r.error) ? ' (check the login: codex login status)' : ''}`);
   out.push(`Files changed (${r.files.length}): ${r.files.join(', ') || 'none'}`);
   for (const v of r.violations) out.push(`✗ Rule "${v.constraint}" — touched: ${v.files.join(', ')}`);
   if (r.out_of_scope.length) out.push(`✗ Outside the allowed paths: ${r.out_of_scope.join(', ')}`);
   if (r.tests) out.push(`${r.tests.ok === false || r.tests.actual === 'fail' ? '✗' : r.tests.ok === null ? '?' : '✓'} Tests (${r.tests.command}): ${r.tests.verdict}${r.tests.note ? ` (${r.tests.note})` : ''}`);
   else out.push('? No test command configured: set "delegate": { "test": "npm test" } in profiles.json or pass --test.');
+  if (r.hint) out.push(r.hint);
   if (r.handoff) {
     if (r.handoff.completed?.length) out.push(`Delegate says it did: ${r.handoff.completed.join('; ')}`);
     if (r.handoff.known_issues?.length) out.push(`Delegate's open issues: ${r.handoff.known_issues.join('; ')}`);

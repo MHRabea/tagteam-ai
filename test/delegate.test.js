@@ -10,7 +10,7 @@ import { tmp, makeRepo, write, commit } from './helpers.js';
 import * as store from '../src/store.js';
 import { git } from '../src/git.js';
 import { buildProfile, saveProfile, writeConfig, readConfig } from '../src/profiles.js';
-import { delegate, preflight, readDelegation, renderDelegation, delegateSettings, outOfScope, briefFields, branchFor } from '../src/delegate.js';
+import { delegate, preflight, readDelegation, renderDelegation, delegateSettings, outOfScope, briefFields, branchFor, worktreeFor } from '../src/delegate.js';
 
 const FAKE = fileURLToPath(new URL('./fixtures/fake-codex-delegate.cjs', import.meta.url));
 const CLI = fileURLToPath(new URL('../src/cli.js', import.meta.url));
@@ -68,6 +68,19 @@ test('scope and brief helpers', () => {
   assert.match(f.next_action, /Only change files matching: test\/\*\*/);
 });
 
+test("on Windows, worktrees stay out of the user's profile unless the repo is in it", () => {
+  const at = (platform, userHome) => worktreeFor(root, 't', { platform, userHome });
+  const usual = path.join(store.home(), 'worktrees', store.projectId(root), 't');
+  const beside = path.join(path.dirname(root), '.tagteam-worktrees', store.projectId(root), 't');
+  assert.equal(at('win32', store.home()), beside); // tagteam's data in the profile, the repo elsewhere
+  assert.equal(at('win32', path.dirname(root)), usual); // both in the profile: no better place
+  assert.equal(at('win32', tmp('tagteam-other-')), usual); // TAGTEAM_HOME already outside it
+  assert.equal(at('linux', store.home()), usual);
+  // Never inside another repo, where it would show up as an untracked folder.
+  const nested = path.join(root, 'sub');
+  assert.equal(worktreeFor(nested, 't', { platform: 'win32', userHome: store.home() }), path.join(store.home(), 'worktrees', store.projectId(nested), 't'));
+});
+
 test('preflight refuses before any branch exists', () => {
   assert.throws(() => preflight(root, { brief: '', taskId: 'x' }), /brief/);
   assert.throws(() => preflight(root, { brief: 'do it' }), /--task/);
@@ -109,7 +122,8 @@ test('a clean delegation: own worktree and branch, headless Codex, measured resu
   assert.deepEqual(run.args.slice(0, 3), ['exec', '--sandbox', 'workspace-write']);
   assert.equal(fs.realpathSync(run.cwd), fs.realpathSync(r.worktree));
   assert.equal(run.env.TAGTEAM_TASK, 'retry-tests');
-  assert.match(run.args.at(-1), /Add tests for backoff\(\)/); // the brief reaches Codex in its prompt
+  assert.equal(run.args.at(-1), '-'); // the prompt comes on stdin
+  assert.match(run.input, /Add tests for backoff\(\)/);
 
   // The caller's checkout is untouched; the work is committed on the delegate branch.
   assert.equal(fs.existsSync(path.join(root, 'test/retry.test.js')), false);
@@ -145,6 +159,44 @@ test('a delegate that exits with an error and changes nothing is reported, not t
   assert.deepEqual(r.problems.slice(0, 2), ['exited with code 3', 'changed no files']);
   assert.equal(r.handoff, null);
   assert.match(renderDelegation(r), /No test command configured/);
+});
+
+test('a long brief and its scope reach Codex whole', async () => {
+  const brief = `${'Do this and that. '.repeat(2000)}LAST REQUIREMENT`;
+  await delegate(root, { brief, taskId: 'long', allowedPaths: ['test/**'], log: quiet });
+  const [run] = runs();
+  assert.ok(run.input.includes(brief));
+  assert.match(run.input, /Only change files matching: test\/\*\*/);
+  assert.ok(run.args.join(' ').length < 4000);
+});
+
+test("Codex's own error is in the report", async () => {
+  process.env.FAKE_DELEGATE_EXIT = '1';
+  process.env.FAKE_DELEGATE_ERROR = 'unexpected status 401 Unauthorized';
+  const r = await delegate(root, { brief: 'x', taskId: 'login', log: quiet });
+  assert.match(renderDelegation(r), /last error: ERROR: unexpected status 401 Unauthorized \(check the login/);
+});
+
+test('setup prepares the worktree before Codex; a failing or dirtying setup leaves nothing behind', async () => {
+  const js = (code) => `${JSON.stringify(process.execPath)} -e "${code}"`;
+  write(root, '.gitignore', 'deps\n');
+  write(root, 'package-lock.json', '{}');
+  commit(root, 'ignore');
+  process.env.FAKE_DELEGATE_WRITES = JSON.stringify({ 'b.txt': 'b\n' });
+  const test = js("require('fs').readFileSync('deps')");
+  const bare = await delegate(root, { brief: 'x', taskId: 'bare', test, log: quiet });
+  assert.match(renderDelegation(bare), /Dependencies are not installed/);
+  const r = await delegate(root, { brief: 'x', taskId: 'ready', setup: js("require('fs').writeFileSync('deps','1')"), test, log: quiet });
+  assert.equal(r.ok, true, r.problems.join('; '));
+  assert.deepEqual(r.files, ['b.txt']);
+  const before = runs().length;
+  await assert.rejects(delegate(root, { brief: 'x', taskId: 'broken', setup: js('process.exit(1)'), log: quiet }), /setup command failed/);
+  await assert.rejects(delegate(root, { brief: 'x', taskId: 'dirty', setup: js("require('fs').writeFileSync('junk','1')"), log: quiet }), /changed files in the repo \(junk\)/);
+  assert.equal(runs().length, before); // Codex never started
+  for (const id of ['broken', 'dirty']) {
+    assert.equal(readDelegation(root, id), null);
+    assert.doesNotThrow(() => preflight(root, { brief: 'x', taskId: id }));
+  }
 });
 
 test('the test command comes from the user settings when none is passed', async () => {

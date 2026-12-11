@@ -61,7 +61,7 @@ Usage:
   tagteam decision "<text>" [--why "..."]
   tagteam guard [on|off]                Block agent edits to protected paths (Claude Code hook; default on)
   tagteam verify [--yes] [--timeout s]  Re-run the handoff's test command and compare with what it claims (exit 2 on a false pass)
-  tagteam delegate --task <id> "<brief>" [--to profile] [--paths "a/**,b"] [--test "npm test"] [--minutes n]
+  tagteam delegate --task <id> "<brief>" [--to profile] [--paths "a/**,b"] [--setup "npm ci"] [--test "npm test"] [--minutes n]
                                         Hand one task to Codex (ChatGPT login or OpenAI key) in its own worktree and branch,
                                         then report files changed, rule hits, scope and your tests (exit 2 on problems)
   tagteam delegate status <id>          Show the result of a delegation
@@ -120,6 +120,7 @@ try {
       'new-terminal': { type: 'boolean' },
       to: { type: 'string' },
       test: { type: 'string' },
+      setup: { type: 'string' },
       minutes: { type: 'string' },
     },
   });
@@ -486,6 +487,7 @@ async function main() {
         to: opt.to,
         allowedPaths: opt.paths ? opt.paths.split(',').map((x) => x.trim()).filter(Boolean) : [],
         test: opt.test,
+        setup: opt.setup,
         timeoutMin: minutes,
       });
       console.log(`\n${renderDelegation(r)}`);
