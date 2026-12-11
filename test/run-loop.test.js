@@ -263,6 +263,29 @@ test('--auto-switch: a usage limit starts the next profile without asking, with 
   assert.equal(asked, 1, 'asked only after ds, which did not hit a limit');
 });
 
+test('--auto-switch never moves to another login of the same provider by itself', async () => {
+  saveProfile('claude', buildProfile('claude'), null);
+  saveProfile('claude2', buildProfile('claude2', { account: true }), null);
+  writeConfig({ ...readConfig(), chain: ['claude', 'claude2'] });
+  limitTranscript();
+  process.env.FAKE_MODE = 'limit';
+  const asked = [];
+  await run(ctx.root, { autoSwitch: true, summary: false, ask: async (_, next) => (asked.push(next), null), log: ctx.log });
+  assert.equal(runs().length, 1);
+  assert.deepEqual(asked, ['claude2'], 'the user decides');
+});
+
+test('--auto-switch crosses providers, but never comes back on the second login of a limited one', async () => {
+  saveProfile('claude', buildProfile('claude'), null);
+  saveProfile('codex', buildProfile('codex'), null);
+  saveProfile('claude2', buildProfile('claude2', { account: true }), null);
+  writeConfig({ ...readConfig(), chain: ['claude', 'claude2', 'codex'] });
+  limitTranscript();
+  process.env.FAKE_MODE = 'limit,save';
+  await run(ctx.root, { autoSwitch: true, summary: false, ask: async () => null, log: ctx.log });
+  assert.deepEqual(runs().map((r) => r.agent), ['claude', 'codex'], 'claude2 is skipped');
+});
+
 test('--auto-switch: when every profile is limited it stops and asks instead of looping', async () => {
   ctx.mock = await mockProvider({});
   profiles(ctx.mock.url);

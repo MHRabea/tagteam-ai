@@ -1,4 +1,4 @@
-// `tagteam delegate`: hand one bounded task to another agent (Codex, on a ChatGPT login or an OpenAI key) while
+// `tagteam delegate`: hand one bounded task to another agent (Codex or Claude Code, on the user's own login or key) while
 // the current agent keeps working. The delegate runs headless in its own git worktree on its own branch, so it never
 // touches the caller's checkout. When it exits, tagteam measures what it did instead of trusting what it says:
 // the files it changed, the rules those files break, files outside the allowed scope, and the result of the test
@@ -11,7 +11,7 @@ import * as store from './store.js';
 import { git, tryGit, gitRoot, gitState, filesChangedInRange, untrackedFiles } from './git.js';
 import { capture, checkGuardrails, matchesPath } from './handoff.js';
 import { readConfig, decryptKey, needsKey } from './profiles.js';
-import { buildLaunch, resolveCommand } from './launcher.js';
+import { buildLaunch, resolveCommand, CLAUDE_START } from './launcher.js';
 import { runTests, compare } from './verify.js';
 import { redact } from './redact.js';
 
@@ -70,7 +70,19 @@ export function briefFields(brief, allowedPaths = []) {
 // exec mode only needs a sandbox that lets it write inside the worktree. The prompt (buildLaunch's last argument)
 // goes in on stdin, followed by the whole task: the context pack is cut to fit a size limit, which would drop the
 // end of a long brief, and Windows limits a command line to 32,767 characters.
-export function headlessSpec(spec, settings, task) {
+//
+// Claude Code runs with `claude -p`. It has no sandbox here, so it gets file edits in the worktree, tagteam's own
+// tools and the user's configured test command (which tagteam runs afterwards anyway); anything else that would
+// ask for permission is denied. Its SessionStart hook loads the context pack.
+export function headlessSpec(spec, settings, task, agent = 'codex') {
+  if (agent === 'claude') {
+    const test = /^[^()\r\n]+$/.test(settings.test ?? '') ? [`Bash(${settings.test})`, `PowerShell(${settings.test})`] : [];
+    return {
+      ...spec,
+      args: ['-p', '--permission-mode', 'acceptEdits', '--allowedTools', 'mcp__tagteam__get_context', 'mcp__tagteam__save_handoff', ...test, ...spec.args.filter((a) => a !== CLAUDE_START)],
+      input: `# Your task, in full\n\n${task}\n`,
+    };
+  }
   return {
     ...spec,
     args: ['exec', '--sandbox', settings.sandbox, ...spec.args.slice(0, -1), '-'],
@@ -79,9 +91,10 @@ export function headlessSpec(spec, settings, task) {
 }
 
 // The last error Codex printed, so a failed login or a bad model name shows up in the report and not only in the log.
-export function lastError(logFile) {
+// Claude Code prints only its final message, so its last line is the error.
+export function lastError(logFile, agent = 'codex') {
   try {
-    return fs.readFileSync(logFile, 'utf8').split(/\r?\n/).filter((l) => /^error\b/i.test(l)).at(-1)?.slice(0, 300) ?? null;
+    return fs.readFileSync(logFile, 'utf8').split(/\r?\n/).filter((l) => (agent === 'claude' ? l.trim() : /^error\b/i.test(l))).at(-1)?.slice(0, 300) ?? null;
   } catch {
     return null;
   }
@@ -140,6 +153,7 @@ export function outOfScope(files, allowedPaths = []) {
 
 // Everything that can be checked before a branch or worktree exists. Throws with a message for the user.
 export function preflight(root, { brief, taskId, to, test, setup, timeoutMin } = {}) {
+  if (process.env.TAGTEAM_DELEGATED) throw new Error('This session is itself a delegate, so it cannot delegate again. Do the task here.');
   if (!brief?.trim()) throw new Error('Give the delegate a brief: tagteam delegate --task <id> "what to do"');
   if (!taskId) throw new Error('Name the delegated task with --task <id>; it becomes the branch tagteam/delegate/<id>.');
   taskId = store.validateTaskId(taskId);
@@ -147,11 +161,11 @@ export function preflight(root, { brief, taskId, to, test, setup, timeoutMin } =
   const cfg = readConfig();
   const settings = delegateSettings(cfg, { to, test, setup, timeoutMin });
   const p = cfg.profiles[settings.to];
-  if (!p) throw new Error(`No profile named "${settings.to}". Add one with: tagteam profile add codex (ChatGPT login) or tagteam profile add openai --key`);
-  if (p.agent !== 'codex') throw new Error(`Delegation runs Codex for now; "${settings.to}" runs ${p.agent}. Use a codex or openai profile.`);
+  if (!p) throw new Error(`No profile named "${settings.to}". Add one with: tagteam profile add codex (ChatGPT login), tagteam profile add claude (Claude login) or tagteam profile add openai --key`);
+  if (!['codex', 'claude'].includes(p.agent)) throw new Error(`Delegation runs Codex or Claude Code; "${settings.to}" runs ${p.agent}. Use a codex, openai or claude profile.`);
   const key = needsKey(p) ? decryptKey(p.key) : null;
   if (needsKey(p) && !key) throw new Error(`Profile "${settings.to}" has no API key. Run: tagteam profile add ${settings.to} --key`);
-  resolveCommand('codex'); // fail before any branch or worktree exists
+  resolveCommand(p.agent); // fail before any branch or worktree exists
   const timeoutMs = Number(settings.timeoutMin) * 60_000;
   if (!(timeoutMs > 0)) throw new Error('The delegate timeout must be a positive number of minutes.');
 
@@ -188,24 +202,27 @@ export async function delegate(root, { brief, taskId, to, allowedPaths = [], tes
   const fields = briefFields(brief, allowedPaths);
   const started = Date.now();
   const logFile = path.join(store.projectDir(root), 'delegations', `${taskId}.log`);
-  // Before Codex has run: take the worktree and branch away again.
+  // Before the delegate has run: take the worktree and branch away again.
   const undo = () => {
     tryGit(root, 'worktree', 'remove', '--force', wt);
     tryGit(root, 'branch', '-D', branch);
     fs.rmSync(recordFile(root, taskId), { force: true });
   };
   // buildLaunch reads the task from the environment. Set it only while the launch is built (synchronously),
-  // so nothing else in this process sees the delegate's task while Codex runs.
+  // so nothing else in this process sees the delegate's task while it runs. TAGTEAM_DELEGATED stops the delegate from
+  // delegating in turn (Codex to Claude to Codex ...).
   const prevTask = process.env.TAGTEAM_TASK;
   let spec;
   try {
     process.env.TAGTEAM_TASK = taskId;
+    process.env.TAGTEAM_DELEGATED = '1';
     capture(wt, { source: 'agent', reason: 'delegate', agent: 'tagteam delegate', taskId, fields });
-    spec = headlessSpec(buildLaunch(p, wt, key, settings.to), settings, instruction(brief, allowedPaths));
+    spec = headlessSpec(buildLaunch(p, wt, key, settings.to), settings, instruction(brief, allowedPaths), p.agent);
   } catch (e) {
     undo();
     throw e;
   } finally {
+    delete process.env.TAGTEAM_DELEGATED; // preflight refuses when it was already set
     if (prevTask === undefined) delete process.env.TAGTEAM_TASK;
     else process.env.TAGTEAM_TASK = prevTask;
   }
@@ -255,6 +272,7 @@ export async function delegate(root, { brief, taskId, to, allowedPaths = [], tes
     task_id: taskId,
     state: 'done',
     to: settings.to,
+    agent: p.agent,
     at: new Date().toISOString(),
     branch,
     worktree: wt,
@@ -267,7 +285,7 @@ export async function delegate(root, { brief, taskId, to, allowedPaths = [], tes
     out_of_scope: scope,
     tests,
     handoff: handoff ? { id: handoff.id, next_action: handoff.next_action, completed: handoff.completed, known_issues: handoff.known_issues } : null,
-    error: run.code !== 0 && !run.timedOut ? lastError(logFile) : null,
+    error: run.code !== 0 && !run.timedOut ? lastError(logFile, p.agent) : null,
     hint: tests?.actual === 'fail' && !settings.setup && depsMissing(wt)
       ? 'Dependencies are not installed in the worktree, so this may not be the delegate\'s fault. Pass --setup "npm ci", or set "delegate": { "setup": "npm ci" } in profiles.json.'
       : null,
@@ -299,7 +317,7 @@ export function renderDelegation(r) {
   out.push(r.ok
     ? `✓ tagteam delegate: ${r.to} finished "${r.task_id}" on branch ${r.branch}. Review it before merging.`
     : `✗ tagteam delegate: ${r.to} on "${r.task_id}": ${r.problems.join('; ')}. Branch ${r.branch} is kept for a look.`);
-  if (r.error) out.push(`✗ Its last error: ${r.error}${/\b401\b|not logged in/i.test(r.error) ? ' (check the login: codex login status)' : ''}`);
+  if (r.error) out.push(`✗ Its last error: ${r.error}${/\b401\b|not logged in|\/login/i.test(r.error) ? ` (check the login: ${r.agent === 'claude' ? 'run claude once' : 'codex login status'})` : ''}`);
   out.push(`Files changed (${r.files.length}): ${r.files.join(', ') || 'none'}`);
   for (const v of r.violations) out.push(`✗ Rule "${v.constraint}" — touched: ${v.files.join(', ')}`);
   if (r.out_of_scope.length) out.push(`✗ Outside the allowed paths: ${r.out_of_scope.join(', ')}`);

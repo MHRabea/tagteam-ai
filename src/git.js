@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 export function git(cwd, ...args) {
@@ -77,6 +78,42 @@ export function gitState(root) {
   });
   const diff_hash = hash.digest('hex').slice(0, 16);
   return { branch, head, dirty_files: parseStatusZ(status), diff_stat: stat.trim(), diff_hash };
+}
+
+const SNAPSHOT_MAX_UNTRACKED_BYTES = 100 * 1024 * 1024;
+const SECRET_FILES = ['.env*', '*.pem', '*.key', '*.p12', '*.pfx', '*.jks', '*.kdbx', 'id_rsa*', 'id_ed25519*', '.npmrc', '.netrc', '.pypirc', '*credentials*.json', '*service-account*.json', 'secrets.*']
+  .map((g) => `:(exclude,glob,icase)**/${g}`);
+
+// A commit holding the uncommitted and untracked files, made without touching the user's index, branch or files, so
+// the next agent cannot lose them. Nothing points at it, so it stays out of the history and git drops it after about
+// two weeks. Ignored files and likely secret files are left out. null when there is nothing to copy or git refuses.
+export function snapshot(root) {
+  const head = tryGit(root, 'rev-parse', 'HEAD');
+  if (!head) return null;
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tagteam-index-'));
+  const index = path.join(tmp, 'index');
+  const run = (...args) => execFileSync('git', args, {
+    cwd: root,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+    windowsHide: true,
+    env: { ...process.env, GIT_INDEX_FILE: index, GIT_AUTHOR_NAME: 'tagteam', GIT_AUTHOR_EMAIL: 'tagteam@localhost', GIT_COMMITTER_NAME: 'tagteam', GIT_COMMITTER_EMAIL: 'tagteam@localhost' },
+  }).trim();
+  try {
+    const status = git(root, 'status', '--porcelain=v1', '-z', '--untracked-files=all');
+    if (!status) return null;
+    const bytes = untrackedFiles(status).reduce((n, f) => n + (fs.statSync(path.join(root, f), { throwIfNoEntry: false })?.size ?? 0), 0);
+    const real = path.resolve(root, git(root, 'rev-parse', '--git-path', 'index'));
+    if (fs.existsSync(real)) fs.copyFileSync(real, index);
+    run('add', bytes > SNAPSHOT_MAX_UNTRACKED_BYTES ? '-u' : '-A', '--', '.', ...SECRET_FILES);
+    const tree = run('write-tree');
+    if (tree === run('rev-parse', 'HEAD^{tree}')) return null;
+    return run('commit-tree', tree, '-p', head, '-m', 'tagteam: uncommitted work at handoff');
+  } catch {
+    return null; // a safety net must never stop the save itself
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 }
 
 export const isAncestor = (root, sha) => tryGit(root, 'merge-base', '--is-ancestor', sha, 'HEAD') !== null;

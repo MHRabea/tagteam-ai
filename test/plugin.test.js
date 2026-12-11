@@ -40,6 +40,18 @@ test('every plugin hook and the MCP server run src/cli.js with a known command',
   assert.ok(fs.existsSync(path.join(ROOT, 'templates/skill/SKILL.md')));
 });
 
+test('the Codex plugin carries the package version, and its files are where the manifests say', () => {
+  const [p] = read('.agents/plugins/marketplace.json').plugins;
+  const dir = p.source.path;
+  const m = read(path.join(dir, '.codex-plugin/plugin.json'));
+  assert.equal(m.name, p.name);
+  assert.equal(m.version, read('package.json').version);
+  const { tagteam } = read(path.join(dir, m.mcpServers)).mcpServers;
+  assert.deepEqual([tagteam.command, ...tagteam.args], ['tagteam', 'mcp']);
+  for (const t of ['delegate_task', 'continue_in']) assert.equal(tagteam.tools[t].approval_mode, 'prompt'); // they start an agent outside Codex's sandbox
+  assert.match(fs.readFileSync(path.join(ROOT, dir, m.skills, 'claude/SKILL.md'), 'utf8'), /^---\nname: claude\ndescription: .+\n---/);
+});
+
 function hook(root, args, env = {}) {
   const e = { ...process.env, ...env };
   if (!('TAGTEAM_ROOT' in env)) delete e.TAGTEAM_ROOT;

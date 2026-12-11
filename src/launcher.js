@@ -6,11 +6,11 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import readline from 'node:readline/promises';
-import { home, projectId, latestHandoff, validateTaskId, writeJson, writeFile } from './store.js';
+import { home, projectId, latestHandoff, validateTaskId, writeJson, writeFile, historyOn } from './store.js';
 import { gitState } from './git.js';
 import { capture, contextPack } from './handoff.js';
 import { mergeHook, HOOKS } from './install.js';
-import { readConfig, decryptKey, needsKey } from './profiles.js';
+import { readConfig, decryptKey, needsKey, isLogin, accountEnv, ACCOUNT_ENV } from './profiles.js';
 import { readTranscript, recentUserMessages, findCodexTranscript, detectLimit } from './transcript.js';
 import { summarize } from './summarize.js';
 
@@ -20,7 +20,7 @@ const DELEGATE_TEMPLATE = fileURLToPath(new URL('../templates/delegate.md', impo
 export const SKILL = fileURLToPath(new URL('../templates/skill/SKILL.md', import.meta.url));
 const toml = (s) => JSON.stringify(s); // a JSON string is a valid TOML basic string
 
-const CLAUDE_START = 'Continue the task from the tagteam session context. Check any drift warnings against the code first. Run /handoff before you stop.';
+export const CLAUDE_START = 'Continue the task from the tagteam session context. Check any drift warnings against the code first. Run /handoff before you stop.';
 const SAVE_FIELDS =
   'task {title, goal, acceptance[]}, completed[], in_progress[], next_action, known_issues[], tests {command, result: pass|fail|not_run}, pending_checks[{check, why}], decisions[{decision, why}], constraints[{text, paths[]}]';
 // Instructions appended to the context for agents without hooks. Without MCP the agent saves through the CLI.
@@ -67,13 +67,14 @@ function teamEnv(root) {
   return {
     TAGTEAM_ROOT: root,
     ...(process.env.TAGTEAM_HOME ? { TAGTEAM_HOME: process.env.TAGTEAM_HOME } : {}),
+    ...(process.env.TAGTEAM_DELEGATED ? { TAGTEAM_DELEGATED: '1' } : {}),
     ...(process.env.TAGTEAM_TASK !== undefined ? { TAGTEAM_TASK: validateTaskId(process.env.TAGTEAM_TASK) } : {}),
   };
 }
 
 // Hooks + MCP for Claude Code passed with --settings / --mcp-config instead of files in the repo.
 // Hook commands match `tagteam install claude`, so Claude Code de-duplicates them if both are present.
-export function claudeRuntime(root) {
+export function claudeRuntime(root, config = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude')) {
   const dir = path.join(home(), 'runtime');
   const settings = path.join(dir, 'claude-settings.json');
   const s = {};
@@ -85,7 +86,6 @@ export function claudeRuntime(root) {
 
   // The /handoff command and the tagteam skill live at user level, so they work in every repo
   // and nothing is written into the user's repo.
-  const config = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
   installUserFile(path.join(config, 'commands', 'handoff.md'), TEMPLATE, /\b(tagteam|acm) capture --json/);
   installUserFile(path.join(config, 'commands', 'delegate.md'), DELEGATE_TEMPLATE, 'tagteam delegate --task');
   installUserFile(path.join(config, 'skills', 'tagteam', 'SKILL.md'), SKILL, 'name: tagteam');
@@ -101,6 +101,13 @@ export function installUserFile(file, template, marker) {
   if (existing === null || (existing !== ours && ourFile)) writeFile(file, ours);
 }
 
+// Point at the default login again when the parent session runs on another account's folder.
+function dropAccount(env) {
+  const dirs = new Set(Object.values(readConfig().profiles).map((p) => p.configDir).filter(Boolean).map((d) => path.resolve(d)));
+  for (const k of Object.values(ACCOUNT_ENV)) if (env[k] && dirs.has(path.resolve(env[k]))) delete env[k];
+  return env;
+}
+
 // Drop variables inherited from a parent agent session (tagteam run inside a Claude Code terminal):
 // nested-session markers always, and Anthropic auth/endpoint vars when the profile brings its own.
 export function cleanEnv(base, p) {
@@ -108,9 +115,11 @@ export function cleanEnv(base, p) {
   for (const [k, v] of Object.entries(base)) {
     if (/^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_AGENT_SDK_)/.test(k)) continue;
     if (p.keyEnv && /^ANTHROPIC_/.test(k)) continue;
+    // A key in the environment would win over the account's own login, and bill the wrong one.
+    if (p.configDir && /^(ANTHROPIC_(API_KEY|AUTH_TOKEN|BASE_URL)|OPENAI_(API_KEY|BASE_URL))$/.test(k)) continue;
     out[k] = v;
   }
-  return out;
+  return { ...dropAccount(out), ...accountEnv(p) };
 }
 
 export function buildLaunch(p, root, key, name = p.agent, addDirs = []) {
@@ -120,7 +129,7 @@ export function buildLaunch(p, root, key, name = p.agent, addDirs = []) {
 
   if (p.agent === 'claude') {
     if (p.keyEnv) env[p.keyEnv] = key;
-    const rt = claudeRuntime(root);
+    const rt = claudeRuntime(root, env.CLAUDE_CONFIG_DIR);
     const args = ['--settings', rt.settings, '--mcp-config', rt.mcp];
     if (p.model) args.push('--model', p.model);
     // The prompt goes first: --mcp-config takes several files, so a prompt after it is read as a config path
@@ -144,10 +153,12 @@ export function buildLaunch(p, root, key, name = p.agent, addDirs = []) {
     if (p.mcp !== false) {
       c(`mcp_servers.tagteam.command=${toml(process.execPath)}`);
       c(`mcp_servers.tagteam.args=[${toml(CLI)}, "mcp"]`);
-      c(`mcp_servers.tagteam.env={${Object.entries(teamEnv(root)).map(([k, v]) => `${k}=${toml(v)}`).join(', ')}}`);
+      c(`mcp_servers.tagteam.env={${Object.entries({ ...teamEnv(root), ...accountEnv(p) }).map(([k, v]) => `${k}=${toml(v)}`).join(', ')}}`);
       // tagteam's tools only write its own data (~/.tagteam). Without this, Codex asks before every save and
       // `codex exec` (approval policy "never") rejects the save outright. Older Codex versions ignore the key.
       c('mcp_servers.tagteam.default_tools_approval_mode="approve"');
+      // These two start another agent outside Codex's sandbox, so the user is asked first.
+      for (const t of ['delegate_task', 'continue_in']) c(`mcp_servers.tagteam.tools.${t}.approval_mode="prompt"`);
     } else {
       args.push('--add-dir', home()); // let `tagteam capture` write its data from inside the sandbox
     }
@@ -202,11 +213,12 @@ export function agentSavedSince(h, started) {
 }
 
 // Transcript of the session that just ended: Claude Code's comes from the SessionEnd hook's save, Codex's from its sessions dir.
-export function sessionTranscript(p, started, latest) {
+export function sessionTranscript(p, started, latest, root) {
+  if (root && !historyOn(root)) return null;
   const fresh = latest && Date.parse(latest.created_at) >= started;
   if (p.agent === 'claude') return fresh ? latest.transcript_path ?? null : null;
   if (p.agent === 'codex' && fresh && latest.session_id && latest.agent === 'codex') return latest.transcript_path ?? null;
-  if (p.agent === 'codex' && !process.env.TAGTEAM_TASK) return findCodexTranscript(started);
+  if (p.agent === 'codex' && !process.env.TAGTEAM_TASK) return findCodexTranscript(started, p.configDir ? { home: p.configDir } : {});
   return null;
 }
 
@@ -216,7 +228,7 @@ export async function ensureHandoff(root, { name, p, started, summary, cfg, log 
     log(`✓ tagteam: the agent saved handoff ${latest.carried_from || latest.id}`);
     return latest;
   }
-  const tp = sessionTranscript(p, started, latest);
+  const tp = sessionTranscript(p, started, latest, root);
   const transcript = tp ? readTranscript(tp) : [];
   const hasWork = transcript.length || gitState(root).dirty_files.length;
 
@@ -252,6 +264,18 @@ async function askNext(cfg, next) {
   return null;
 }
 
+// Sign in to a profile's account with the agent's own login, or ask it whether it is signed in.
+export function nativeLogin(p, { status = false } = {}) {
+  const args = p.agent === 'claude' ? ['auth', status ? 'status' : 'login'] : ['login', ...(status ? ['status'] : [])];
+  const { cmd, pre } = resolveCommand(p.agent);
+  if (p.configDir) fs.mkdirSync(p.configDir, { recursive: true, mode: 0o700 });
+  return new Promise((resolve, reject) => {
+    const child = spawn(cmd, [...pre, ...args], { env: cleanEnv(process.env, p), stdio: status ? 'ignore' : 'inherit', windowsHide: status });
+    child.on('error', reject);
+    child.on('exit', (code) => resolve(code ?? 1));
+  });
+}
+
 // ask and log are replaceable so the whole loop can run under test without a terminal.
 // autoSwitch: when the session ended on a usage/rate limit, start the next profile without asking.
 // Each profile is auto-skipped at most once per run, so a chain where every provider is limited stops and asks.
@@ -281,9 +305,13 @@ export async function run(root, { profile, summary = true, autoSwitch = false, a
       limited.add(name);
       log(`! tagteam: ${name} stopped on a usage limit ("${limit.replace(/\s+/g, ' ').slice(0, 100)}").`);
     }
-    if (autoSwitch && limit && next && next !== name && !limited.has(next)) {
-      log(`↪ tagteam: --auto-switch: continuing with ${next}.`);
-      name = next;
+    // Never by itself to another login of a provider that hit its limit: moving between accounts is the user's decision.
+    const at = cfg.chain.indexOf(name);
+    const auto = [...cfg.chain.slice(at + 1), ...cfg.chain.slice(0, at + 1)].find((n) => !limited.has(n) &&
+      !(isLogin(cfg.profiles[n]) && [...limited].some((l) => isLogin(cfg.profiles[l]) && cfg.profiles[l].agent === cfg.profiles[n].agent)));
+    if (autoSwitch && limit && auto) {
+      log(`↪ tagteam: --auto-switch: continuing with ${auto}.`);
+      name = auto;
       continue;
     }
     name = await ask(cfg, next);

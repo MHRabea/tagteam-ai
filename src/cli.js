@@ -11,7 +11,7 @@ import { attachedMessages, readTranscript, recentUserMessages } from './transcri
 import { INSTALLERS, repoHasTagteamHooks } from './install.js';
 import { setup } from './setup.js';
 import { normaliseHook, sessionContext, denyTool } from './hooks.js';
-import { PRESETS, readConfig, buildProfile, saveProfile, removeProfile, setChain, promptHidden, needsKey } from './profiles.js';
+import { PRESETS, readConfig, buildProfile, saveProfile, removeProfile, setChain, promptHidden, needsKey, isLogin } from './profiles.js';
 
 const HELP = `tagteam — git-verified session handoffs for AI coding agents
 
@@ -34,7 +34,17 @@ Usage:
   tagteam run [profile] [--latest] [--new-terminal] [--no-summary] [--auto-switch] [--add-dir <folder>]
                                         Start an agent with the saved context; on exit save a handoff and offer the next
                                         profile. --auto-switch: if it stopped on a usage limit, start the next one without asking
+  tt guide                             Step by step: two accounts, new session, mid-task, usage limit
+  tt auth [claude|chatgpt|<name> ...] [--config-dir d]
+                                        Sign in to your accounts once; offers to add a second one. A new name
+                                        (claude2, codex2) adds that account
+  tt auth <name> --again               Sign in to that account again, as someone else
+  tt auth plans                        Your accounts: plan and whether each is signed in
+  tt switch <name> [--new-terminal]    Save where you are and continue on another account or agent
   tagteam profile add <name> [--key] [--preset p] [--agent claude|codex|custom] [--base-url u] [--model m] [--command c]
+  tagteam profile add <name> --account [--config-dir d]
+                                        Second Claude Code or ChatGPT login (name it claude2, codex2, ...)
+  tagteam profile login <name> | status Sign in to it with the agent's own login; show which are signed in
   tagteam profile list | rm <name>      Presets: ${Object.keys(PRESETS).join(', ')}
   tagteam chain a,b,c                   Profile order used when switching
 
@@ -60,9 +70,11 @@ Usage:
   tagteam constraint remove <n>         Delete rule n (numbers from constraint list)
   tagteam decision "<text>" [--why "..."]
   tagteam guard [on|off]                Block agent edits to protected paths (Claude Code hook; default on)
+  tagteam history [n] [--limit N]       Show what was said and done in the latest session (or the nth newest)
+  tagteam history on|off                off: never save or hand over conversations in this repo
   tagteam verify [--yes] [--timeout s]  Re-run the handoff's test command and compare with what it claims (exit 2 on a false pass)
   tagteam delegate --task <id> "<brief>" [--to profile] [--paths "a/**,b"] [--setup "npm ci"] [--test "npm test"] [--minutes n]
-                                        Hand one task to Codex (ChatGPT login or OpenAI key) in its own worktree and branch,
+                                        Hand one task to Codex (default) or Claude Code (--to claude) in its own worktree and branch,
                                         then report files changed, rule hits, scope and your tests (exit 2 on problems)
   tagteam delegate status <id>          Show the result of a delegation
   tagteam mcp                           Start the MCP server (stdio)
@@ -95,6 +107,9 @@ try {
       'base-url': { type: 'string' },
       model: { type: 'string' },
       command: { type: 'string' },
+      account: { type: 'boolean' },
+      'config-dir': { type: 'string' },
+      again: { type: 'boolean' },
       'summary-model': { type: 'string' },
       'no-summary': { type: 'boolean' },
       'auto-switch': { type: 'boolean' },
@@ -202,7 +217,8 @@ function selectHandoff(root, selection, taskId = process.env.TAGTEAM_TASK) {
 
 async function runInNewTerminal(root, args) {
   if (process.platform !== 'win32') throw new Error('--new-terminal supports Windows PowerShell. Open a second terminal to run tagteam on this platform.');
-  const quote = (s) => "'" + s.replaceAll("'", "''") + "'";
+  // PowerShell also ends a quoted string on curly single quotes, which a folder name may contain.
+  const quote = (s) => "'" + s.replace(/['\u2018\u2019\u201a\u201b]/g, '$&$&') + "'";
   const script = `Set-Location -LiteralPath ${quote(root)}; & ${[process.execPath, fileURLToPath(import.meta.url), ...args].map(quote).join(' ')}`;
   const encoded = Buffer.from(script, 'utf16le').toString('base64');
   const start = `$ErrorActionPreference = 'Stop'; Start-Process -FilePath 'powershell.exe' -ArgumentList '-NoLogo','-NoExit','-EncodedCommand','${encoded}' -WorkingDirectory ${quote(root)} -WindowStyle Normal`;
@@ -221,10 +237,26 @@ async function main() {
   }
 
   switch (cmd ?? 'run') {
+    case 'auth': {
+      const { auth } = await import('./accounts.js');
+      if ((await auth(args, { configDir: opt['config-dir'], again: opt.again })).length) process.exitCode = 1;
+      return;
+    }
+
+    case 'guide':
+      return console.log(readFileSync(new URL('../docs/quick-start.md', import.meta.url), 'utf8'));
+
+    case 'switch':
     case 'run': {
       const root = requireRoot();
       register(root);
-      if (opt.latest || command === 'resume') {
+      if (cmd === 'switch') {
+        const { saveBeforeSwitch, switchTarget } = await import('./accounts.js');
+        args[0] = await switchTarget(args[0]);
+        const [latest] = store.listSessionHandoffs(root, process.env.TAGTEAM_TASK, 1);
+        if (latest?.task_id) process.env.TAGTEAM_TASK = latest.task_id;
+        console.log(`Continuing from checkpoint ${saveBeforeSwitch(root).id}.`);
+      } else if (opt.latest || command === 'resume') {
         const [handoff] = store.listSessionHandoffs(root, process.env.TAGTEAM_TASK, 1);
         if (!handoff) throw new Error('No saved checkpoint in the selected scope. Run tagteam session list to see saved work.');
         if (handoff.task_id) process.env.TAGTEAM_TASK = handoff.task_id;
@@ -248,7 +280,7 @@ async function main() {
         const cfg = readConfig();
         if (!Object.keys(cfg.profiles).length) return console.log('No profiles. Try: tagteam profile add claude');
         for (const [n, p] of Object.entries(cfg.profiles)) {
-          const where = p.provider?.base_url || p.env?.ANTHROPIC_BASE_URL || p.command || (p.agent === 'none' ? `${p.api?.baseUrl} (summarizer only)` : 'native login');
+          const where = p.provider?.base_url || p.env?.ANTHROPIC_BASE_URL || p.command || (p.agent === 'none' ? `${p.api?.baseUrl} (summarizer only)` : p.configDir ? `second login in ${p.configDir}` : 'native login');
           const key = needsKey(p) ? (p.key ? 'key stored' : 'NO KEY') : 'no key needed';
           console.log(`${n.padEnd(14)} ${p.agent.padEnd(7)} ${(p.model ?? '-').padEnd(18)} ${where}  [${key}]`);
         }
@@ -258,7 +290,24 @@ async function main() {
         removeProfile(name);
         return console.log(`Removed ${name}.`);
       }
-      if (sub !== 'add' || !name) throw new Error('Usage: tagteam profile add <name> | list | rm <name>');
+      if (sub === 'login' || sub === 'status') {
+        const { profiles } = readConfig();
+        const names = name ? [name] : sub === 'status' ? Object.keys(profiles) : [];
+        if (!names.length) throw new Error('Usage: tagteam profile login <name>');
+        const { nativeLogin } = await import('./launcher.js');
+        for (const n of names) {
+          const p = profiles[n];
+          if (!p) throw new Error(`No profile named "${n}". See: tagteam profile list`);
+          if (!isLogin(p)) {
+            if (name) throw new Error(`"${n}" does not use a Claude Code or Codex login.`);
+            continue;
+          }
+          if (sub === 'login') process.exitCode = await nativeLogin(p);
+          else console.log(`${n.padEnd(14)} ${(await nativeLogin(p, { status: true })) === 0 ? 'signed in' : `signed out (run: tagteam profile login ${n})`}`);
+        }
+        return;
+      }
+      if (sub !== 'add' || !name) throw new Error('Usage: tagteam profile add <name> | login <name> | status | list | rm <name>');
       const p = buildProfile(name, {
         preset: opt.preset,
         agent: opt.agent,
@@ -266,6 +315,8 @@ async function main() {
         baseUrl: opt['base-url'],
         command: opt.command,
         summaryModel: opt['summary-model'],
+        account: opt.account,
+        configDir: opt['config-dir'],
       });
       const keyed = needsKey(p);
       const had = Boolean(readConfig().profiles[name]?.key);
@@ -275,7 +326,7 @@ async function main() {
         if (!key) throw new Error('Empty key.');
       }
       saveProfile(name, p, key);
-      return console.log(`Saved "${name}" (${p.agent}, ${keyed ? 'key encrypted' : 'no key needed'}). Chain: ${readConfig().chain.join(' → ')}`);
+      return console.log(`Saved "${name}" (${p.agent}, ${keyed ? 'key encrypted' : 'no key needed'}). Chain: ${readConfig().chain.join(' → ')}${p.configDir ? `\nSign in to this account: tagteam profile login ${name}\nThen use it with: tagteam run ${name} --latest` : ''}`);
     }
 
     case 'chain': {
@@ -371,6 +422,21 @@ async function main() {
       if (pack) process.stdout.write(pack);
       else if (!opt.hook) console.log('No saved context yet.');
       return;
+    }
+
+    case 'history': {
+      const root = requireRoot();
+      if (['on', 'off'].includes(args[0])) {
+        register(root);
+        store.writeSettings(root, { history: args[0] === 'on' });
+        return console.log(args[0] === 'on' ? 'On: the next agent sees what was said in the last session.' : 'Off: conversations in this repo are not saved or handed to the next agent. Handoffs still are.');
+      }
+      if (!store.historyOn(root)) throw new Error('History is off in this repo. Turn it on with: tt history on');
+      const { renderHistory, sessionTranscripts } = await import('./history.js');
+      const files = sessionTranscripts(root, process.env.TAGTEAM_TASK);
+      const n = Number(args[0] ?? 1);
+      if (!files[n - 1]) throw new Error(files.length ? `Only ${files.length} session(s) with a transcript.` : 'No session transcript is known for this repo yet.');
+      return console.log(renderHistory(files[n - 1], { limit: opt.limit === undefined ? 40 : sessionLimit() }));
     }
 
     case 'status': {

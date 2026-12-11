@@ -2,6 +2,8 @@
 
 Follow one task from Claude Code to Codex and back. The examples use PowerShell on Windows. You need Git, Node.js 20 or later, and a local Git checkout. Install and sign in to the agents you want to use.
 
+**Two accounts, or just want the short version?** See the [quick start](quick-start.md), or run `tt guide`.
+
 ## Quick start: pick the situation you’re in
 
 A **handoff** is a saved note for the next coding agent. It tells the agent what you were doing, what has been checked, and what to do next. A **checkout** is the project folder you were working in.

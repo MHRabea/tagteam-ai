@@ -84,9 +84,22 @@ export function attachedMessages(file, sessionId, root) {
   return messages;
 }
 
-// Newest Codex rollout file written since `since` (ms). Newer Codex builds may keep history in SQLite only: then null.
-export function findCodexTranscript(since) {
-  const dir = path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'sessions');
+// The repo folder a Codex rollout ran in; its first line (session_meta) says so.
+function codexCwd(file) {
+  const fd = fs.openSync(file, 'r');
+  try {
+    const buf = Buffer.alloc(64 * 1024);
+    const head = buf.toString('utf8', 0, fs.readSync(fd, buf, 0, buf.length, 0));
+    const m = /"cwd":("(?:[^"\\]|\\.)*")/.exec(head);
+    return m ? JSON.parse(m[1]) : null;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+// Newest Codex rollout file written since `since` (ms), in `root` when given. Newer Codex builds may keep history in SQLite only: then null.
+export function findCodexTranscript(since, { home = process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), root } = {}) {
+  const dir = path.join(home, 'sessions');
   let names;
   try {
     names = fs.readdirSync(dir, { recursive: true });
@@ -98,7 +111,12 @@ export function findCodexTranscript(since) {
     if (!String(n).endsWith('.jsonl')) continue;
     const f = path.join(dir, String(n));
     const t = fs.statSync(f).mtimeMs;
-    if (t >= since && (!best || t > best.t)) best = { f, t };
+    if (t < since || (best && t <= best.t)) continue;
+    if (root) {
+      const cwd = codexCwd(f);
+      if (!cwd || gitRoot(cwd) !== root) continue;
+    }
+    best = { f, t };
   }
   return best?.f ?? null;
 }

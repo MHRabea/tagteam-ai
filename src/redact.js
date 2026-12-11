@@ -22,6 +22,19 @@ const PATTERNS = [
   [/\b(Bearer\s+)[\w.~+/=-]{16,}/gi, `$1${R}`],
   [/(\bAuthorization["']?\s*[=:]\s*["']?Basic\s+)[A-Za-z0-9+/]{8,}={0,2}/gi, `$1${R}`],
   [/(\b[a-z][a-z0-9+.-]*:\/\/[^:\s/@]+:)[^@\s]+(@)/gi, `$1${R}$2`], // passwords in URLs
+  [/\bya29\.[\w-]{20,}/g, R], // Google OAuth access token
+  [/\bGOCSPX-[\w-]{20,}/g, R], // Google OAuth client secret
+  [/\bdo[opr]_v1_[a-f0-9]{40,}/g, R], // DigitalOcean
+  [/\bshp(?:at|ca|pa|ss)_[a-fA-F0-9]{30,}/g, R], // Shopify
+  [/\b\d{8,10}:AA[\w-]{30,}/g, R], // Telegram bot
+  // Commands: --password x, --api-key "x", curl -u user:password.
+  [/(--?[\w-]*(?:password|passwd|secret|token|api[_-]?key)[ \t]+)(?:"[^"]*"|'[^']*'|(?!-)[^\s"']+)/gi, `$1${R}`],
+  [/(\bcurl\b[^\n]*?\s(?:-u|--user)[ \t]+["']?[^\s:"']+:)[^\s"']+/g, `$1${R}`],
+  // The same names with a quoted value that has spaces, or inside a string ("{\"password\":\"x\"}").
+  [
+    /\b([A-Z0-9_-]*(?:SECRET|TOKEN|PASSWORD|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|ACCOUNT[_-]?KEY|CLIENT[_-]?SECRET)[A-Z0-9_-]*\\*["']?\s*[=:]\s*)(\\*["'])((?:(?!\2)[^\r\n]){1,500})\2/gi,
+    `$1$2${R}$2`,
+  ],
   // name = value, name: value, "name": "value" (env files, YAML, JSON, JS objects, HTTP headers).
   // A value stops at whitespace, a quote or ";" (connection strings).
   [

@@ -1,6 +1,7 @@
 // Agent profiles: which agent binary to run, with which provider env, and an encrypted API key.
 // Subscription logins stay in the agent's own native flow; tagteam never reads or stores them.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -58,6 +59,13 @@ export function writeConfig(cfg) {
   if (process.platform !== 'win32') fs.chmodSync(file(), 0o600);
 }
 
+// The variable that points each agent at another config folder, and so at another login.
+export const ACCOUNT_ENV = { claude: 'CLAUDE_CONFIG_DIR', codex: 'CODEX_HOME' };
+export const accountEnv = (p) => (p.configDir ? { [ACCOUNT_ENV[p.agent]]: p.configDir } : {});
+
+// Does this profile run on the user's own Claude Code or ChatGPT login, rather than a key or another provider?
+export const isLogin = (p) => Boolean(p && ACCOUNT_ENV[p.agent] && !needsKey(p) && !p.provider?.base_url && !p.env?.ANTHROPIC_BASE_URL);
+
 const NAME = /^[a-z0-9][a-z0-9_-]{0,39}$/i;
 
 export function buildProfile(name, opts = {}) {
@@ -67,6 +75,8 @@ export function buildProfile(name, opts = {}) {
   const p = structuredClone(preset ?? {});
   delete p.note;
   if (opts.agent) p.agent = opts.agent;
+  // A second account is usually named after its agent: claude2, codex-work, chatgpt2.
+  else if (!p.agent && (opts.account || opts.configDir)) p.agent = /^claude/i.test(name) ? 'claude' : /^(codex|chatgpt)/i.test(name) ? 'codex' : undefined;
   if (!p.agent) throw new Error('Pass --agent claude|codex|custom|none (or use a preset name).');
   if (!AGENTS.includes(p.agent)) throw new Error(`Unknown agent: ${p.agent}`);
   if (opts.model) p.model = opts.model;
@@ -75,6 +85,12 @@ export function buildProfile(name, opts = {}) {
       p.env = { ...p.env, ANTHROPIC_BASE_URL: opts.baseUrl };
       p.keyEnv ??= 'ANTHROPIC_AUTH_TOKEN';
     } else if (p.agent === 'codex') p.provider = { wire_api: 'responses', ...p.provider, base_url: opts.baseUrl };
+  }
+  // A second account: the agent's own config folder, where the user signs in with the agent's own login. tagteam only
+  // points the agent at the folder; it never reads or copies what is in it.
+  if (opts.account || opts.configDir) {
+    if (!ACCOUNT_ENV[p.agent] || needsKey(p)) throw new Error('--account and --config-dir are for Claude Code and Codex logins (--agent claude or --agent codex).');
+    p.configDir = opts.configDir ? path.resolve(opts.configDir.replace(/^~(?=[\\/]|$)/, os.homedir())) : path.join(home(), 'accounts', name);
   }
   if (opts.command) p.command = opts.command;
   if (p.agent === 'custom' && !p.command) throw new Error('A custom profile needs --command "<agent command>".');
@@ -87,7 +103,9 @@ export function saveProfile(name, profile, key) {
   if (key) profile.key = encryptKey(key, name);
   else if (cfg.profiles[name]?.key) profile.key = cfg.profiles[name].key; // re-adding keeps the stored key
   cfg.profiles[name] = profile;
-  if (profile.agent !== 'none' && !cfg.chain.includes(name)) cfg.chain.push(name);
+  // A second account is for the user to pick, so it does not join the chain by itself.
+  if (profile.agent !== 'none' && !profile.configDir && !cfg.chain.includes(name)) cfg.chain.push(name);
+  if (profile.configDir) fs.mkdirSync(profile.configDir, { recursive: true, mode: 0o700 });
   writeConfig(cfg);
   return profile;
 }
