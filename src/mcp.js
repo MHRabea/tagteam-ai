@@ -8,7 +8,7 @@ import { gitRoot, remoteUrl } from './git.js';
 import { redact, redactDeep } from './redact.js';
 import { capture, contextPack, handoffFields, HandoffInput, handoffGaps } from './handoff.js';
 import { appendFileSync, readFileSync, openSync, closeSync, mkdirSync } from 'node:fs';
-import { spawn } from 'node:child_process';
+import { spawnBackground } from './background.js';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
@@ -146,9 +146,8 @@ export async function startMcp(cwd) {
       const args = [CLI, 'delegate', '--repo', root, '--task', task_id];
       if (to) args.push('--to', to);
       if (allowed_paths?.length) args.push('--paths', allowed_paths.join(','));
-      const child = spawn(process.execPath, [...args, '--', brief], { cwd: root, env: process.env, detached: true, windowsHide: true, stdio: ['ignore', out, out] });
+      const child = spawnBackground([...args, '--', brief], { cwd: root, env: process.env, stdio: ['ignore', out, out] });
       child.on('error', (e) => appendFileSync(path.join(dir, `${task_id}.cli.log`), `${e.message}\n`)); // must not take the server down
-      child.unref();
       closeSync(out);
       return text(`Delegation "${task_id}" started on branch tagteam/delegate/${task_id}. Call delegate_status with task_id "${task_id}" for the result; it can take several minutes.`);
     }),
