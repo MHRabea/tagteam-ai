@@ -7,6 +7,15 @@
   hits, files outside `--paths` and the result of your own test command, compared with what the delegate claims.
   `--setup "npm ci"` installs dependencies in the worktree first. Nothing is merged. Agents start it
   themselves through the new MCP tools `delegate_task` and `delegate_status`, or the `/delegate` command in Claude Code.
+- **A plugin for each side.** The Claude Code plugin gains `/tagteam:chatgpt`, and there is now a plugin for ChatGPT
+  (Codex) that hands work to Claude Code. `tagteam delegate --to claude` runs Claude Code as the delegate, and the new
+  MCP tool `continue_in` opens the other agent on your latest handoff.
+- **Continue exactly where it stopped.** The context now says what you last asked, the plan, what failed and which step
+  was cut off, read from the session's own transcript, so a session that died without saving loses nothing it had
+  written down. `get_history` (MCP) and `tagteam history` show the whole conversation. Handovers keep a safety copy of
+  uncommitted files, and a new handoff reminds the agent of open checks it left out.
+- **Second accounts.** `tagteam profile add claude2 --account` (or `codex2`) adds another login, kept in the agent's own
+  config folder. `--auto-switch` never moves between two logins of the same provider.
 - **One less setup step.** `tagteam setup` now adds `claude` and `codex` profiles on your own logins when it finds
   those agents, so `tagteam profile add` is only needed for API keys and other providers.
 

@@ -7,7 +7,7 @@
   "repository": "https://github.com/MHRabea/tagteam-ai",
   "license": "Apache-2.0",
   "keywords": ["handoff", "context", "compaction", "memory", "guardrails", "codex", "cursor"],
-  "commands": ["./templates/handoff.md", "./templates/delegate.md"],
+  "commands": ["./templates/handoff.md", "./templates/delegate.md", "./templates/chatgpt.md"],
   "skills": ["./templates/skill"],
   "mcpServers": {
     "tagteam": { "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/src/cli.js", "mcp"] }

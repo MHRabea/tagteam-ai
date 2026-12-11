@@ -10,7 +10,7 @@ import { tmp, makeRepo, write, commit } from './helpers.js';
 import * as store from '../src/store.js';
 import { git } from '../src/git.js';
 import { buildProfile, saveProfile, writeConfig, readConfig } from '../src/profiles.js';
-import { delegate, preflight, readDelegation, renderDelegation, delegateSettings, outOfScope, briefFields, branchFor, worktreeFor } from '../src/delegate.js';
+import { delegate, preflight, readDelegation, renderDelegation, delegateSettings, outOfScope, briefFields, branchFor, worktreeFor, headlessSpec } from '../src/delegate.js';
 
 const FAKE = fileURLToPath(new URL('./fixtures/fake-codex-delegate.cjs', import.meta.url));
 const CLI = fileURLToPath(new URL('../src/cli.js', import.meta.url));
@@ -22,10 +22,14 @@ let root;
 
 function fakeCodexBin() {
   const dir = tmp('tagteam-dbin-');
-  fs.writeFileSync(path.join(dir, 'codex.js'), `require(${JSON.stringify(FAKE)});\n`);
-  if (win) fs.writeFileSync(path.join(dir, 'codex.cmd'), `@node "%dp0%\\codex.js" %*\r\n`);
-  else fs.writeFileSync(path.join(dir, 'codex'), `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} "${path.join(dir, 'codex.js')}" "$@"\n`, { mode: 0o755 });
+  for (const name of ['codex', 'claude']) fakeAgent(dir, name);
   return dir;
+}
+
+function fakeAgent(dir, name) {
+  fs.writeFileSync(path.join(dir, `${name}.js`), `require(${JSON.stringify(FAKE)});\n`);
+  if (win) fs.writeFileSync(path.join(dir, `${name}.cmd`), `@node "%dp0%\\${name}.js" %*\r\n`);
+  else fs.writeFileSync(path.join(dir, name), `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} "${path.join(dir, `${name}.js`)}" "$@"\n`, { mode: 0o755 });
 }
 
 const runs = () => fs.readFileSync(process.env.FAKE_DELEGATE_LOG, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
@@ -85,13 +89,54 @@ test('preflight refuses before any branch exists', () => {
   assert.throws(() => preflight(root, { brief: '', taskId: 'x' }), /brief/);
   assert.throws(() => preflight(root, { brief: 'do it' }), /--task/);
   assert.throws(() => preflight(root, { brief: 'do it', taskId: 'x', to: 'nobody' }), /No profile named "nobody"/);
-  saveProfile('claude', buildProfile('claude'), null);
-  assert.throws(() => preflight(root, { brief: 'do it', taskId: 'x', to: 'claude' }), /runs Codex for now/);
+  saveProfile('mine', { agent: 'custom', command: 'mine' }, null);
+  assert.throws(() => preflight(root, { brief: 'do it', taskId: 'x', to: 'mine' }), /runs Codex or Claude Code/);
+  process.env.TAGTEAM_DELEGATED = '1';
+  assert.throws(() => preflight(root, { brief: 'do it', taskId: 'x' }), /cannot delegate again/);
+  delete process.env.TAGTEAM_DELEGATED;
   write(root, 'a.txt', 'changed\n');
   assert.throws(() => preflight(root, { brief: 'do it', taskId: 'x' }), /Commit or stash/);
   git(root, 'checkout', '--', 'a.txt');
   git(root, 'branch', branchFor('taken'));
   assert.throws(() => preflight(root, { brief: 'do it', taskId: 'taken' }), /already exists/);
+});
+
+test('delegating to Claude Code: headless, edits only, and it cannot delegate in turn', async () => {
+  saveProfile('claude', buildProfile('claude'), null);
+  process.env.FAKE_DELEGATE_WRITES = JSON.stringify({ 'test/retry.test.js': 'x\n' });
+  const r = await delegate(root, { brief: 'Add tests for backoff()', taskId: 'cl', to: 'claude', test: passCmd, log: quiet });
+  assert.equal(r.ok, true, r.problems.join('; '));
+  assert.equal(r.agent, 'claude');
+  const [run] = runs();
+  assert.deepEqual(run.args.slice(0, 3), ['-p', '--permission-mode', 'acceptEdits']);
+  assert.doesNotMatch(run.args.join(' '), /bypass|dangerously|Continue the task/);
+  assert.equal(run.args.at(-2), '--mcp-config'); // it takes several files, so nothing may follow the one we pass
+  assert.match(run.input, /Add tests for backoff\(\)/);
+  assert.equal(run.env.TAGTEAM_DELEGATED, '1');
+  assert.equal(process.env.TAGTEAM_DELEGATED, undefined);
+  assert.equal(headlessSpec({ args: [] }, { test: 'npm test' }, 't', 'claude').args.includes('Bash(npm test)'), true);
+
+  process.env.FAKE_DELEGATE_WRITES = '{}';
+  process.env.FAKE_DELEGATE_EXIT = '1';
+  process.env.FAKE_DELEGATE_ERROR = '';
+  const bad = await delegate(root, { brief: 'x', taskId: 'cl2', to: 'claude', log: quiet });
+  assert.match(renderDelegation(bad), /last error: fake codex done/);
+});
+
+test('continue_in refuses without a profile or a handoff', async () => {
+  const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
+  const { StdioClientTransport } = await import('@modelcontextprotocol/sdk/client/stdio.js');
+  const client = new Client({ name: 'codex-mcp-client', version: '0.0.0' });
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [CLI, 'mcp'], cwd: root, env: { ...process.env }, stderr: 'pipe' }));
+  const say = async (name, args) => (await client.callTool({ name, arguments: args })).content[0].text;
+  try {
+    assert.match(await say('continue_in', { to: 'claude' }), /no agent profile named "claude"/);
+    assert.match(await say('continue_in', { to: 'codex' }), /no handoff yet/);
+    // Called from Codex, a delegation goes to Claude Code unless it names another profile.
+    assert.match(await say('delegate_task', { brief: 'x', task_id: 'from-codex' }), /No profile named "claude"/);
+  } finally {
+    await client.close();
+  }
 });
 
 test('a clean delegation: own worktree and branch, headless Codex, measured result', async () => {

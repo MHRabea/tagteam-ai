@@ -10,6 +10,7 @@ tagteam saves a structured, git-verified handoff per repo so the next session (t
 ## At the start of a session
 
 - The SessionStart hook usually injects a "Session context (tagteam)" block. If it is missing, call the `get_context` tool (or run `tagteam resume`).
+- **Continue from exactly where it stopped.** "Where the last session stopped" gives the user's last request, the plan and any step that was cut off; check whether that step finished before you repeat it. If something you need is missing, call `get_history` before you ask the user to explain again.
 - **Drift first.** If the context lists drift ("new commits since the handoff", "uncommitted changes differ"), read the changed files before trusting the handoff. Tell the user what changed.
 - **Constraints are binding.** Never break a listed constraint. If a constraint names paths, do not edit those files without the user's explicit go-ahead. If tagteam blocks an edit, do not work around it (shell commands, copies, renames): tell the user which rule blocked it and ask.
 - If the context says the test result "has not been re-run", run the tests before relying on it.
@@ -38,7 +39,9 @@ If `save_handoff` answers with "Gaps the next agent will hit", fill in the ones 
 
 ## Handing a task to another agent
 
-When the user asks to hand part of the work to ChatGPT or Codex, or agrees when you offer, call `delegate_task` with a self-contained `brief`, a short `task_id` and, when the task should stay in one area, `allowed_paths`. It runs on its own branch in its own worktree, so keep working. Call `delegate_status` for the result, tell the user what it reports (files changed, rule hits, out-of-scope files, test result), and review the branch's diff before suggesting a merge. Never merge it without the user's go-ahead. Good tasks to hand off are independent and checkable: tests for a module, a self-contained refactor, a second implementation to compare.
+When the user asks to hand part of the work to another agent (ChatGPT/Codex, or Claude Code), or agrees when you offer, call `delegate_task` with `to` (`codex` or `claude`), a self-contained `brief`, a short `task_id` and, when the task should stay in one area, `allowed_paths`. It runs on its own branch in its own worktree, so keep working. Call `delegate_status` for the result, tell the user what it reports (files changed, rule hits, out-of-scope files, test result), and review the branch's diff before suggesting a merge. Never merge it without the user's go-ahead. Good tasks to hand off are independent and checkable: tests for a module, a self-contained refactor, a second implementation to compare.
+
+To move the whole session instead, call `save_handoff` and then `continue_in`: it opens the other agent on that handoff. Stop editing afterwards.
 
 ## Before committing
 

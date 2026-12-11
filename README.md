@@ -409,6 +409,45 @@ so a repo on another path gets its worktrees next to it, in `.tagteam-worktrees`
 `C:\Users\<you>`, set `TAGTEAM_HOME` to a folder outside it. Other settings under `"delegate"`: `to` (profile, default `codex`), `timeoutMin` (30),
 `sandbox` (Codex sandbox mode, default `workspace-write`).
 
+### From ChatGPT to Claude Code
+
+It works the other way too: `tagteam delegate --to claude` runs Claude Code headless (`claude -p`) on your own login,
+in the same kind of worktree. It may edit files there and run your configured test command; anything else that needs
+permission is denied, apart from what your own Claude Code settings already allow. It does not run in a sandbox.
+
+### The two plugins
+
+| You are in | Install | Then |
+|---|---|---|
+| Claude Code | `claude plugin marketplace add MHRabea/tagteam-ai`, then `claude plugin install tagteam@tagteam` | `/tagteam:chatgpt` to continue in ChatGPT, or `/tagteam:chatgpt <task>` to hand it one task |
+| ChatGPT (Codex CLI, or Codex in the desktop app) | `npm install -g tagteam-ai`, `codex plugin marketplace add MHRabea/tagteam-ai`, then `codex plugin add tagteam@tagteam` | Say "hand this to Claude Code" |
+
+In the ChatGPT app, restart it after installing. Codex asks before it starts Claude Code.
+
+### Two accounts
+
+Have a work and a personal login? Give each its own profile. tagteam only points the agent at a separate config folder;
+you sign in with the agent's own login, and tagteam never reads or copies it.
+
+```powershell
+tagteam profile add claude2 --account     # or --config-dir ~/.claude-work to use a folder you already have
+tagteam profile login claude2             # Claude Code's own sign-in; codex2 works the same for ChatGPT
+tagteam run claude2 --latest              # continue the same work there
+```
+
+Moving between two logins of one provider is always your decision: `--auto-switch` never does it. Providers' terms may
+not allow using a second account to get past a usage limit.
+
+### What a handover keeps
+
+- **The handoff** the agent saved, checked against git.
+- **Where the last session stopped**, read from its transcript: your last request, the plan, what failed, and any step
+  that was cut off. This works even when the session was killed before it saved anything.
+- **The whole conversation**, through the MCP tool `get_history` or `tagteam history` (secrets redacted).
+- **Uncommitted files:** a safety copy you can restore with `git restore`, for about two weeks.
+
+An agent's private reasoning is not in any of these.
+
 ## Security and privacy
 
 - **Local-first:** data lives in `~/.tagteam/` and never enters your repo, except what you opt in to: `--shared` rules (`.tagteam/constraints.json`) and team handoffs (`.tagteam/handoff.json`, without your messages or transcript path).

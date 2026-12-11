@@ -1,0 +1,20 @@
+{
+  "name": "tagteam",
+  "interface": {
+    "displayName": "tagteam"
+  },
+  "plugins": [
+    {
+      "name": "tagteam",
+      "source": {
+        "source": "local",
+        "path": "./plugins/codex"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}

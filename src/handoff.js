@@ -1,7 +1,9 @@
 // Handoff model: capture, drift + guardrail checks, and the context pack rendered for agents.
+import fs from 'node:fs';
 import { z } from 'zod';
 import * as store from './store.js';
-import { gitState, isAncestor, commitsSince, filesChangedSince, filesChangedInRange, tryGit } from './git.js';
+import { gitState, isAncestor, commitsSince, filesChangedSince, filesChangedInRange, snapshot, tryGit } from './git.js';
+import { sessionTranscripts, stoppedAt, transcriptOf } from './history.js';
 import { redactDeep } from './redact.js';
 import { readVerification } from './verify.js';
 
@@ -47,6 +49,29 @@ export const HandoffInput = z.object(handoffFields);
 
 const AGENT_KEYS = ['task', 'completed', 'in_progress', 'next_action', 'known_issues', 'tests', 'pending_checks', 'evidence'];
 
+// The running session's transcript is being written to all the time, so one untouched for this long is another session's.
+const LIVE_TRANSCRIPT_MS = 10 * 60_000;
+function liveTranscript(prev) {
+  const file = transcriptOf(prev);
+  return file && Date.now() - fs.statSync(file).mtimeMs < LIVE_TRANSCRIPT_MS ? file : undefined;
+}
+
+// Open items of the handoff before this one that the new one does not mention. An agent's save replaces the whole
+// list, so without a reminder the earlier agent's unfinished checks and known issues would silently disappear.
+export function droppedItems(prev, h) {
+  if (!prev || !h || prev.id === h.id) return [];
+  const has = (xs, x) => (xs ?? []).some((y) => y.trim().toLowerCase() === x.trim().toLowerCase());
+  const done = [...(h.completed ?? []), ...(h.evidence ?? []).map((e) => e.check)];
+  const checks = (xs) => (xs ?? []).map((c) => c.check);
+  return [
+    ...checks(prev.pending_checks).filter((c) => !has([...checks(h.pending_checks), ...done], c)).map((c) => `unfinished check: ${c}`),
+    ...(prev.known_issues ?? []).filter((x) => !has([...(h.known_issues ?? []), ...done], x)).map((x) => `known issue: ${x}`),
+  ];
+}
+
+// Saves that end a session or hand it over also get a safety copy of the uncommitted files.
+const HANDOVER = new Set(['session_end', 'switch', 'precompact']);
+
 export const newId = (d = new Date()) => d.toISOString().replace(/[:.]/g, '-');
 
 // Auto handoffs carry the last agent-written fields forward and remember the git
@@ -84,9 +109,11 @@ export function buildHandoff({ source, reason, agent, session_id, fields, git, r
 }
 
 export function capture(root, { source = 'auto', reason = 'manual', agent, session_id, fields, recent_user_messages, recent_assistant_message, submittedPrompt, transcript_path, taskId = process.env.TAGTEAM_TASK } = {}) {
+  const copy = source !== 'auto' || HANDOVER.has(reason) ? snapshot(root) : null;
   const git = gitState(root); // outside the lock: git can take a while on big repos
   return store.withLock(root, () => {
     const prev = store.latestHandoff(root, taskId);
+    transcript_path ??= liveTranscript(prev);
     if (source === 'auto' && session_id && prev?.session_id === session_id) {
       if (prev.reason === 'prompt' && recent_user_messages?.length && prev.recent_user_messages?.length) {
         const observed = redactDeep(recent_user_messages);
@@ -108,6 +135,8 @@ export function capture(root, { source = 'auto', reason = 'manual', agent, sessi
     if (reason !== 'save' && source === 'auto' && prev?.source === 'auto' && !prev.shared && sameMessages && sameAssistant && sameSession && same(prev.git, git) &&
       (!transcript_path || prev.transcript_path === transcript_path)) return prev;
     const clean = redactDeep(buildHandoff({ source, reason, agent, session_id, fields, git, recent_user_messages, recent_assistant_message, transcript_path, prev }));
+    if (copy) clean.snapshot = copy;
+    else if (source === 'auto' && prev?.snapshot && same(prev.git, git)) clean.snapshot = prev.snapshot;
     if (taskId !== undefined) {
       clean.task_id = taskId;
       if (clean.evidence === undefined && prev?.evidence) clean.evidence = prev.evidence;
@@ -249,7 +278,7 @@ export function renderHandoff(h, { pendingShown = false, compact = false } = {})
   const g = h.git;
   if (g) {
     const dirty = g.dirty_files.length ? `, uncommitted: ${list(g.dirty_files)}` : ', clean tree';
-    out.push(`### Git at save\n${g.branch ?? 'no branch'} @ ${short(g.head)}${dirty}${g.diff_stat ? ` (${g.diff_stat})` : ''}`);
+    out.push(`### Git at save\n${g.branch ?? 'no branch'} @ ${short(g.head)}${dirty}${g.diff_stat ? ` (${g.diff_stat})` : ''}${h.snapshot ? `\nSafety copy of the uncommitted files (kept about two weeks): \`git restore --source=${short(h.snapshot)} -- <file>\` brings one back.` : ''}`);
   }
   if (h.recent_user_messages?.length && !compact) {
     out.push(`### Last user messages (auto capture)\n${bullets(h.recent_user_messages.map((m) => m.replace(/\s+/g, ' ')))}`);
@@ -317,6 +346,8 @@ export function contextPack(root, { maxChars = HOOK_MAX_CHARS, taskId = process.
   const drift = h ? computeDrift(root, h, now) : [];
   const guard = checkGuardrails(constraints, touchedFiles(root, h, now));
   const gaps = handoffGaps(h);
+  const last = transcriptOf(h);
+  const stopped = last ? stoppedAt(last, sessionTranscripts(root, taskId).filter((f) => f !== last)) : '';
 
   const build = (compact) => {
     const out = [];
@@ -334,6 +365,7 @@ export function contextPack(root, { maxChars = HOOK_MAX_CHARS, taskId = process.
       add('constraints', 1, `## Constraints (do not violate)\n${bullets(constraints.map((c) => c.text + (c.paths?.length ? ` [${c.paths.join(', ')}]` : '')))}`);
     }
     if (h) add('handoff', 1, renderHandoff(h, { pendingShown: true, compact }));
+    if (stopped) add('where the last session stopped', 2, `${stopped}\n\n_Need more? The tagteam MCP tool get_history (or \`tagteam history\`) shows the whole conversation._`);
     if (h?.tests) {
       const v = readVerification(root);
       add(

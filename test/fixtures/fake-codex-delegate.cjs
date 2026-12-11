@@ -12,7 +12,7 @@ if (!process.env.FAKE_DELEGATE_LOG) process.exit(0); // `node --test` may load f
 
 const cwd = process.cwd();
 const env = {};
-for (const k of ['TAGTEAM_ROOT', 'TAGTEAM_TASK', 'TAGTEAM_PROVIDER_KEY']) if (process.env[k] !== undefined) env[k] = process.env[k];
+for (const k of ['TAGTEAM_ROOT', 'TAGTEAM_TASK', 'TAGTEAM_PROVIDER_KEY', 'TAGTEAM_DELEGATED']) if (process.env[k] !== undefined) env[k] = process.env[k];
 fs.appendFileSync(process.env.FAKE_DELEGATE_LOG, JSON.stringify({ args: process.argv.slice(2), cwd, env, input: fs.readFileSync(0, 'utf8') }) + '\n');
 
 for (const [rel, content] of Object.entries(JSON.parse(process.env.FAKE_DELEGATE_WRITES || '{}'))) {
