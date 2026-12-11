@@ -24,9 +24,9 @@ const inside = (dir, p) => {
 };
 
 // Worktrees live in ~/.tagteam, except on Windows for a repo outside the user's profile: those go next to the repo.
-// Codex's Windows sandbox needs a permission on C:Users<name> that Codex often fails to grant (its sandbox log says
+// Codex's Windows sandbox needs a permission on C:\Users\<name> that Codex often fails to grant (its sandbox log says
 // "failed to grant non-inheriting read-attributes ACE on user profile"). Node then dies with "EPERM: lstat
-// 'C:Users<name>'" on any script below it, so the delegate cannot run its tests.
+// 'C:\Users\<name>'" on any script below it, so the delegate cannot run its tests.
 export function worktreeFor(root, taskId, { platform = process.platform, userHome = os.homedir() } = {}) {
   const usual = path.join(store.home(), 'worktrees');
   const parent = path.dirname(root);
