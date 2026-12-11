@@ -25,10 +25,12 @@
     "templates",
     "NOTICE",
     "SECURITY.md",
-    "docs/user-guide.md"
+    "docs/user-guide.md",
+    "docs/quick-start.md"
   ],
   "scripts": {
     "test": "node --test",
+    "public-check": "node scripts/public-check.mjs",
     "contract": "node scripts/contract.mjs",
     "smoke": "node scripts/smoke.mjs",
     "packaging": "node scripts/packaging.mjs"

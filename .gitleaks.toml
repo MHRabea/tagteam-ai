@@ -1,0 +1,7 @@
+# The redaction tests need realistic keys. All of them are made up.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Fake keys in tests"
+paths = ['''^test/(misc|redact-corpus)\.test\.js$''']

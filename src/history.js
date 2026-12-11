@@ -3,7 +3,7 @@
 // cut off, even when it died without saving anything. Read when it is needed, so it is never older than the session.
 import fs from 'node:fs';
 import { redact } from './redact.js';
-import { listSessionHandoffs } from './store.js';
+import { historyOn, listSessionHandoffs } from './store.js';
 
 const TAIL_BYTES = 4 * 1024 * 1024;
 const oneLine = (s) => s.replace(/\s+/g, ' ').trim();
@@ -107,7 +107,7 @@ export function readHistory(file, { maxBytes = TAIL_BYTES } = {}) {
     const ev = calls.get(id);
     if (!ev) return;
     ev.done = true;
-    if (failed) ev.failed = clip(oneLine(output), 400);
+    if (failed) ev.failed = clip(redact(oneLine(output.slice(0, 20_000))), 400); // redact first: a key cut in half is not recognised
   };
   const say = (role, t) => {
     const s = role === 'user' ? userText(t) : t.trim();
@@ -146,7 +146,6 @@ export function readHistory(file, { maxBytes = TAIL_BYTES } = {}) {
   }
   for (const ev of events) {
     ev.text = redact(ev.text);
-    if (ev.failed) ev.failed = redact(ev.failed);
   }
   return { events, plan: plan.filter((x) => x.text).map((x) => ({ ...x, text: redact(x.text) })) };
 }
@@ -157,6 +156,7 @@ export const transcriptOf = (h) => (h && !h.shared && h.transcript_path && fs.ex
 // Transcripts of the saved sessions of one task (or of the work without a task name), newest first.
 const MAX_HANDOFFS = 300;
 export function sessionTranscripts(root, taskId) {
+  if (!historyOn(root)) return [];
   const own = listSessionHandoffs(root, taskId, MAX_HANDOFFS).filter((h) => h.task_id === taskId);
   return [...new Set(own.map(transcriptOf).filter(Boolean))];
 }
@@ -207,7 +207,7 @@ export function renderHistory(file, { limit = 40, skip = 0, maxChars = 24_000 } 
     const e = events[start - 1];
     const line = e.role === 'tool'
       ? `  · ${clip(e.text, 500)}${e.failed ? ` — FAILED: ${e.failed}` : e.done ? '' : ' — never returned'}`
-      : `${e.role === 'user' ? 'USER' : 'AGENT'}: ${clip(e.text, maxChars)}`;
+      : `${e.role === 'user' ? 'USER' : 'AGENT'}: ${clip(e.text, maxChars).replace(/\n/g, '\n    ')}`; // indented, so a message cannot pass for the next speaker
     if (lines.length && size + line.length > maxChars) break;
     lines.unshift(line);
     size += line.length;

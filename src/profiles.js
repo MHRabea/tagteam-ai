@@ -105,7 +105,7 @@ export function saveProfile(name, profile, key) {
   cfg.profiles[name] = profile;
   // A second account is for the user to pick, so it does not join the chain by itself.
   if (profile.agent !== 'none' && !profile.configDir && !cfg.chain.includes(name)) cfg.chain.push(name);
-  if (profile.configDir) fs.mkdirSync(profile.configDir, { recursive: true });
+  if (profile.configDir) fs.mkdirSync(profile.configDir, { recursive: true, mode: 0o700 });
   writeConfig(cfg);
   return profile;
 }

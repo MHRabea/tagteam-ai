@@ -6,7 +6,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import readline from 'node:readline/promises';
-import { home, projectId, latestHandoff, validateTaskId, writeJson, writeFile } from './store.js';
+import { home, projectId, latestHandoff, validateTaskId, writeJson, writeFile, historyOn } from './store.js';
 import { gitState } from './git.js';
 import { capture, contextPack } from './handoff.js';
 import { mergeHook, HOOKS } from './install.js';
@@ -115,6 +115,8 @@ export function cleanEnv(base, p) {
   for (const [k, v] of Object.entries(base)) {
     if (/^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_AGENT_SDK_)/.test(k)) continue;
     if (p.keyEnv && /^ANTHROPIC_/.test(k)) continue;
+    // A key in the environment would win over the account's own login, and bill the wrong one.
+    if (p.configDir && /^(ANTHROPIC_(API_KEY|AUTH_TOKEN|BASE_URL)|OPENAI_(API_KEY|BASE_URL))$/.test(k)) continue;
     out[k] = v;
   }
   return { ...dropAccount(out), ...accountEnv(p) };
@@ -211,7 +213,8 @@ export function agentSavedSince(h, started) {
 }
 
 // Transcript of the session that just ended: Claude Code's comes from the SessionEnd hook's save, Codex's from its sessions dir.
-export function sessionTranscript(p, started, latest) {
+export function sessionTranscript(p, started, latest, root) {
+  if (root && !historyOn(root)) return null;
   const fresh = latest && Date.parse(latest.created_at) >= started;
   if (p.agent === 'claude') return fresh ? latest.transcript_path ?? null : null;
   if (p.agent === 'codex' && fresh && latest.session_id && latest.agent === 'codex') return latest.transcript_path ?? null;
@@ -225,7 +228,7 @@ export async function ensureHandoff(root, { name, p, started, summary, cfg, log 
     log(`✓ tagteam: the agent saved handoff ${latest.carried_from || latest.id}`);
     return latest;
   }
-  const tp = sessionTranscript(p, started, latest);
+  const tp = sessionTranscript(p, started, latest, root);
   const transcript = tp ? readTranscript(tp) : [];
   const hasWork = transcript.length || gitState(root).dirty_files.length;
 
@@ -265,7 +268,7 @@ async function askNext(cfg, next) {
 export function nativeLogin(p, { status = false } = {}) {
   const args = p.agent === 'claude' ? ['auth', status ? 'status' : 'login'] : ['login', ...(status ? ['status'] : [])];
   const { cmd, pre } = resolveCommand(p.agent);
-  if (p.configDir) fs.mkdirSync(p.configDir, { recursive: true });
+  if (p.configDir) fs.mkdirSync(p.configDir, { recursive: true, mode: 0o700 });
   return new Promise((resolve, reject) => {
     const child = spawn(cmd, [...pre, ...args], { env: cleanEnv(process.env, p), stdio: status ? 'ignore' : 'inherit', windowsHide: status });
     child.on('error', reject);

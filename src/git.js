@@ -81,7 +81,8 @@ export function gitState(root) {
 }
 
 const SNAPSHOT_MAX_UNTRACKED_BYTES = 100 * 1024 * 1024;
-const SECRET_FILES = ['.env*', '*.pem', '*.key'].map((g) => `:(exclude,glob)**/${g}`);
+const SECRET_FILES = ['.env*', '*.pem', '*.key', '*.p12', '*.pfx', '*.jks', '*.kdbx', 'id_rsa*', 'id_ed25519*', '.npmrc', '.netrc', '.pypirc', '*credentials*.json', '*service-account*.json', 'secrets.*']
+  .map((g) => `:(exclude,glob,icase)**/${g}`);
 
 // A commit holding the uncommitted and untracked files, made without touching the user's index, branch or files, so
 // the next agent cannot lose them. Nothing points at it, so it stays out of the history and git drops it after about

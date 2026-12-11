@@ -69,6 +69,9 @@ export function droppedItems(prev, h) {
   ];
 }
 
+// What `tt history off` keeps out of a handoff.
+const CONVERSATION = ['recent_user_messages', 'recent_assistant_message', 'transcript_path'];
+
 // Saves that end a session or hand it over also get a safety copy of the uncommitted files.
 const HANDOVER = new Set(['session_end', 'switch', 'precompact']);
 
@@ -135,6 +138,7 @@ export function capture(root, { source = 'auto', reason = 'manual', agent, sessi
     if (reason !== 'save' && source === 'auto' && prev?.source === 'auto' && !prev.shared && sameMessages && sameAssistant && sameSession && same(prev.git, git) &&
       (!transcript_path || prev.transcript_path === transcript_path)) return prev;
     const clean = redactDeep(buildHandoff({ source, reason, agent, session_id, fields, git, recent_user_messages, recent_assistant_message, transcript_path, prev }));
+    if (!store.historyOn(root)) for (const k of CONVERSATION) delete clean[k];
     if (copy) clean.snapshot = copy;
     else if (source === 'auto' && prev?.snapshot && same(prev.git, git)) clean.snapshot = prev.snapshot;
     if (taskId !== undefined) {
@@ -337,7 +341,8 @@ export function handoffReceipt(root, handoff) {
 }
 
 export function contextPack(root, { maxChars = HOOK_MAX_CHARS, taskId = process.env.TAGTEAM_TASK, handoff } = {}) {
-  const h = handoff ?? store.latestHandoff(root, taskId);
+  let h = handoff ?? store.latestHandoff(root, taskId);
+  if (h && !store.historyOn(root)) h = Object.fromEntries(Object.entries(h).filter(([k]) => !CONVERSATION.includes(k)));
   if (handoff) taskId = handoff.task_id;
   const now = gitState(root);
   const constraints = store.allConstraints(root);

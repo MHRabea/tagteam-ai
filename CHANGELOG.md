@@ -16,6 +16,11 @@
   uncommitted files, and a new handoff reminds the agent of open checks it left out.
 - **Second accounts.** `tagteam auth` signs in to all your Claude Code and ChatGPT accounts once, and `tagteam switch
   claude2` saves your place and continues on another one. `--auto-switch` never moves between two logins of the same provider.
+- **Step-by-step guide.** `tt guide` covers two accounts, a new session, switching mid-task and a usage limit.
+  `tt auth claude`, `tt auth chatgpt` and `tt auth plans` set up and show your accounts.
+- **Privacy and security.** `tt history off` keeps conversations out of handoffs. Redaction also covers secrets in
+  commands and quoted text. Data folders are private to your user on macOS and Linux, a handoff that comes with a repo
+  cannot name local files, and an account's config folder cannot sit inside a repo.
 - **One less setup step.** `tagteam setup` now adds `claude` and `codex` profiles on your own logins when it finds
   those agents, so `tagteam profile add` is only needed for API keys and other providers.
 

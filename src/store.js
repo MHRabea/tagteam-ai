@@ -28,8 +28,16 @@ export function readJson(f, fallback) {
   }
 }
 
+// Conversations and account folders are in here, so on a shared computer only this user may open it. (Windows already
+// keeps the user's home folder private.) A folder chosen with TAGTEAM_HOME keeps the permissions it has.
+function privateHome() {
+  fs.mkdirSync(home(), { recursive: true, mode: 0o700 });
+  if (process.platform !== 'win32' && !process.env.TAGTEAM_HOME && fs.statSync(home()).mode & 0o077) fs.chmodSync(home(), 0o700);
+}
+
 // Write to a temp file then rename, so a crash never leaves a half-written file.
 export function writeFile(f, data) {
+  if (path.resolve(f).startsWith(path.resolve(home()) + path.sep)) privateHome();
   fs.mkdirSync(path.dirname(f), { recursive: true });
   const tmp = `${f}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
   fs.writeFileSync(tmp, data);
@@ -99,7 +107,7 @@ export function addSharedConstraint(root, c) {
 // Opt-in shared handoff, committed with the repo so a teammate (or their agent) continues from it.
 // Private fields stay local: the user's own messages, the transcript path and the session id.
 export const sharedHandoffFile = (root) => path.join(root, '.tagteam', 'handoff.json');
-const PRIVATE = ['recent_user_messages', 'recent_assistant_message', 'transcript_path', 'session_id'];
+const PRIVATE = ['recent_user_messages', 'recent_assistant_message', 'transcript_path', 'session_id', 'snapshot'];
 
 export function writeSharedHandoff(root, h) {
   const out = Object.fromEntries(Object.entries(h).filter(([k]) => !PRIVATE.includes(k)));
@@ -109,12 +117,17 @@ export function writeSharedHandoff(root, h) {
 
 export function readSharedHandoff(root) {
   const h = readJson(sharedHandoffFile(root), null);
-  return h && typeof h === 'object' && h.id ? { ...migrate(h), shared: true } : null;
+  if (!h || typeof h !== 'object' || !h.id) return null;
+  // It comes with the repo, so anyone can have written it: it may not name files on this machine.
+  return { ...Object.fromEntries(Object.entries(migrate(h)).filter(([k]) => !PRIVATE.includes(k))), shared: true };
 }
 
 const settingsFile = (root) => file(root, 'settings.json');
 export const readSettings = (root) => readJson(settingsFile(root), {});
 export const writeSettings = (root, patch) => writeJson(settingsFile(root), { ...readSettings(root), ...patch });
+
+// `tt history off`: nothing of what was said in a session is saved or handed to the next agent in this repo.
+export const historyOn = (root) => readSettings(root).history !== false;
 
 // Shared (repo) rules first, then local ones; a local rule that duplicates a shared one is dropped (see rules.js).
 export function allConstraints(root) {

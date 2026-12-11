@@ -189,7 +189,7 @@ export async function startMcp(cwd) {
     },
     repo(async ({ to }) => {
       if (process.env.TAGTEAM_DELEGATED) return text('Not opened: this session is a delegate. Finish the task here.');
-      const p = readConfig().profiles[to];
+      const p = Object.hasOwn(readConfig().profiles, to) ? readConfig().profiles[to] : null;
       if (!p || p.agent === 'none') return text(`Not opened: no agent profile named "${to}". There are: ${Object.entries(readConfig().profiles).filter(([, x]) => x.agent !== 'none').map(([n]) => n).join(', ') || 'none'}. The user can add one with: tagteam profile add ${to}`);
       const [h] = store.listSessionHandoffs(root, selectedTask, 1);
       if (!h) return text('Not opened: there is no handoff yet. Call save_handoff first.');

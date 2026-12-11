@@ -2,12 +2,13 @@
 // Signing in is always the agent's own login, done by the user. tagteam only starts it and asks whether it worked.
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
 import readline from 'node:readline/promises';
 import { buildProfile, isLogin, readConfig, saveProfile } from './profiles.js';
-import { nativeLogin, resolveCommand } from './launcher.js';
+import { cleanEnv, nativeLogin, resolveCommand } from './launcher.js';
 import { capture } from './handoff.js';
 import { transcriptOf } from './history.js';
-import { gitState } from './git.js';
+import { gitRoot, gitState } from './git.js';
 import { latestHandoff } from './store.js';
 import { findCodexTranscript } from './transcript.js';
 
@@ -29,6 +30,64 @@ async function confirm(question) {
   return /^y(es)?$/i.test(a);
 }
 
+// What people call an account, as a profile name: chatgpt and openai are Codex.
+export function accountName(name, profiles = readConfig().profiles) {
+  return Object.hasOwn(profiles, name) ? name : name.replace(/^(chatgpt|openai)/i, 'codex');
+}
+
+// Ask the agent's own status command about an account: { signedIn, plan, who }. `who` only tells two accounts apart in
+// memory; it is never printed or saved. Codex says whether it is signed in, but not as whom.
+export async function accountInfo(p) {
+  if (p.agent !== 'claude') return { signedIn: (await nativeLogin(p, { status: true })) === 0 };
+  const { cmd, pre } = resolveCommand('claude');
+  const out = await new Promise((resolve, reject) => {
+    let s = '';
+    const child = spawn(cmd, [...pre, 'auth', 'status'], { env: cleanEnv(process.env, p), stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+    child.stdout.on('data', (d) => (s += d));
+    child.on('error', reject);
+    child.on('close', (code) => resolve({ code, s }));
+  });
+  try {
+    const j = JSON.parse(out.s);
+    return { signedIn: out.code === 0 && j.loggedIn !== false, plan: typeof j.subscriptionType === 'string' ? j.subscriptionType : undefined, who: j.email ? `${j.email} ${j.orgId ?? ''}` : undefined };
+  } catch {
+    return { signedIn: out.code === 0 };
+  }
+}
+
+// "Here is where you are": every account, whether it is signed in, and how to start. Returns the names signed out.
+export async function showAccounts(names, { info = accountInfo, log = console.log } = {}) {
+  const { profiles } = readConfig();
+  const list = names ?? Object.keys(profiles).filter((n) => isLogin(profiles[n]));
+  if (!list.length) {
+    log('No accounts yet. Run: tt auth');
+    return [];
+  }
+  const rows = await Promise.all(list.map(async (n) => ({ n, p: profiles[n], ...(await info(profiles[n]).catch(() => ({ signedIn: false, missing: true }))) })));
+  log(`\n${'ACCOUNT'.padEnd(14)} ${'SERVICE'.padEnd(17)} ${'PLAN'.padEnd(8)} STATUS`);
+  for (const r of rows) {
+    const status = r.signedIn ? 'signed in' : r.missing ? `${r.p.agent} is not installed` : `signed out, run: tt auth ${r.n}`;
+    log(`${r.n.padEnd(14)} ${PROVIDERS[r.p.agent].padEnd(17)} ${(r.plan ?? '-').padEnd(8)} ${status}`);
+  }
+  for (const [i, r] of rows.entries()) {
+    const twin = rows.slice(0, i).find((x) => r.who && x.who === r.who);
+    if (twin) log(`\n! ${twin.n} and ${r.n} are the same account. Sign out in the browser, run "tt auth ${r.n} --again" and choose your other account.`);
+  }
+  const ready = rows.filter((r) => r.signedIn).map((r) => r.n);
+  if (ready.length) log(`\nStart work:       tt run ${ready[0]}${ready[1] ? `\nContinue it on:   tt switch ${ready[1]}` : ''}\nStep by step:     tt guide`);
+  return rows.filter((r) => !r.signedIn).map((r) => r.n);
+}
+
+// A config folder holds a login, so it must not sit where a commit could pick it up, or be another account's folder.
+function checkFolder(name, dir) {
+  let parent = dir;
+  while (!fs.existsSync(parent)) parent = path.dirname(parent);
+  if (gitRoot(parent)) throw new Error(`${dir} is inside a git repository, so the login could be committed. Choose a folder outside it.`);
+  const { profiles } = readConfig();
+  const other = Object.keys(profiles).find((n) => n !== name && profiles[n].configDir && path.resolve(profiles[n].configDir) === dir);
+  if (other) throw new Error(`"${other}" already uses ${dir}. Each account needs its own folder.`);
+}
+
 const firstFree = (agent, profiles) => {
   let n = 2;
   while (profiles[`${agent}${n}`]) n++;
@@ -37,64 +96,69 @@ const firstFree = (agent, profiles) => {
 
 // Sign in to the named accounts, creating the profiles that do not exist yet. With no names: every login profile, the
 // agents installed here, and (in a terminal) an offer to add a second account. Returns the names still signed out.
-export async function auth(names, { configDir, interactive = Boolean(process.stdin.isTTY), login = nativeLogin, onPath = installed, ask = confirm, log = console.log } = {}) {
-  if (configDir && names.length !== 1) throw new Error('--config-dir needs exactly one account name, e.g. tagteam auth claude2 --config-dir ~/.claude-work');
+export async function auth(names, { configDir, again = false, interactive = Boolean(process.stdin.isTTY), login = nativeLogin, onPath = installed, ask = confirm, info = accountInfo, log = console.log } = {}) {
+  if (configDir && names.length !== 1) throw new Error('--config-dir needs exactly one account name, e.g. tt auth claude2 --config-dir ~/.claude-work');
   const add = (name) => {
-    const second = !PROVIDERS[name];
-    saveProfile(name, buildProfile(name, second || configDir ? { account: true, configDir } : {}), null);
+    const p = buildProfile(name, !PROVIDERS[name] || configDir ? { account: true, configDir } : {});
+    if (configDir) checkFolder(name, p.configDir);
+    saveProfile(name, p, null);
     log(`✓ added account ${name}`);
   };
 
-  let targets = [...new Set(names)];
-  if (targets.length) {
+  // "tt auth plans" only looks.
+  if (['plans', 'status', 'list'].includes(names[0])) return showAccounts(null, { info, log });
+
+  let targets = [...new Set(names.map((n) => accountName(n)))];
+  // "tt auth claude" means all of your Claude Code accounts, "tt auth chatgpt" all of your ChatGPT ones.
+  const only = !configDir && targets.length === 1 && PROVIDERS[targets[0]] ? targets[0] : null;
+  if (targets.length && !only) {
     for (const n of targets) {
       const p = readConfig().profiles[n];
       if (!p) add(n);
       else if (!isLogin(p)) throw new Error(`"${n}" does not use a Claude Code or ChatGPT login.`);
-      else if (configDir && p.configDir !== buildProfile(n, { account: true, configDir }).configDir) throw new Error(`"${n}" already exists. To point it at another folder: tagteam profile rm ${n}`);
+      else if (configDir && p.configDir !== buildProfile(n, { account: true, configDir }).configDir) throw new Error(`"${n}" already exists. To point it at another folder: tt profile rm ${n}`);
     }
   } else {
-    for (const agent of Object.keys(PROVIDERS)) {
-      if (!readConfig().profiles[agent] && onPath(agent)) add(agent);
+    for (const agent of only ? [only] : Object.keys(PROVIDERS)) {
+      if (!onPath(agent)) {
+        if (only) throw new Error(`${PROVIDERS[agent]} is not installed here.`);
+        continue;
+      }
+      if (!readConfig().profiles[agent]) add(agent);
       const { profiles } = readConfig();
       const own = Object.values(profiles).filter((p) => isLogin(p) && p.agent === agent);
       if (interactive && own.length === 1 && (await ask(`Add a second ${PROVIDERS[agent]} account?`))) add(firstFree(agent, profiles));
     }
     const { profiles } = readConfig();
-    targets = Object.keys(profiles).filter((n) => isLogin(profiles[n]));
+    targets = Object.keys(profiles).filter((n) => isLogin(profiles[n]) && (!only || profiles[n].agent === only));
     if (!targets.length) throw new Error('Neither Claude Code nor Codex is installed here.');
   }
 
-  const out = [];
   for (const n of targets) {
     const p = readConfig().profiles[n];
     try {
-      let ok = (await login(p, { status: true })) === 0;
-      if (!ok && interactive) {
+      const redo = again && !only && names.length;
+      if (interactive && (redo || (await login(p, { status: true })) !== 0)) {
         log(`\n→ ${n}: sign in to ${PROVIDERS[p.agent]}${p.configDir ? '. Pick the right account: your browser may still be signed in to the other one' : ''}.`);
         await login(p);
-        ok = (await login(p, { status: true })) === 0;
       }
-      log(`${ok ? '✓' : '✗'} ${n.padEnd(14)} ${ok ? 'signed in' : `signed out (in a terminal: tagteam auth ${n})`}`);
-      if (!ok) out.push(n);
     } catch (e) {
-      log(`✗ ${n.padEnd(14)} ${e.message}`);
-      out.push(n);
+      log(`✗ ${n}: ${e.message}`);
     }
   }
-  if (!out.length) log('\nContinue your work on any of them: tagteam switch <name>');
-  return out;
+  return showAccounts(targets, { info, log });
 }
 
 // The profile to switch to, signed in.
 export async function switchTarget(name, { interactive = Boolean(process.stdin.isTTY), login = nativeLogin, log = console.log } = {}) {
   const { profiles } = readConfig();
   const runnable = Object.keys(profiles).filter((n) => profiles[n].agent !== 'none');
-  if (!name) throw new Error(`Usage: tagteam switch <name>. You have: ${runnable.join(', ') || 'none yet (tagteam auth)'}`);
-  if (!runnable.includes(name)) throw new Error(`No account or profile named "${name}". You have: ${runnable.join(', ') || 'none'}. Add an account with: tagteam auth ${name}`);
+  if (!name) throw new Error(`Usage: tt switch <name>. You have: ${runnable.join(', ') || 'none yet (tt auth)'}`);
+  name = accountName(name, profiles);
+  if (!runnable.includes(name)) throw new Error(`No account or profile named "${name}". You have: ${runnable.join(', ') || 'none'}. Add an account with: tt auth ${name}`);
   const p = profiles[name];
   if (isLogin(p) && (await login(p, { status: true })) !== 0) {
-    if (!interactive) throw new Error(`${name} is signed out. In a terminal, run: tagteam auth ${name}`);
+    if (!interactive) throw new Error(`${name} is signed out. In a terminal, run: tt auth ${name}`);
     log(`${name} is signed out, so sign in first.`);
     await login(p);
     if ((await login(p, { status: true })) !== 0) throw new Error(`${name} is still signed out.`);

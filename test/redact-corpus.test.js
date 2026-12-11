@@ -35,6 +35,12 @@ const LEAKS = [
   ['postgres url', 'DATABASE_URL=postgres://app:Pa55w0rd!@db.internal:5432/app', 'Pa55w0rd!'],
   ['mongodb srv url', 'mongodb+srv://admin:Pa55w0rd@cluster0.abcde.mongodb.net/test', 'Pa55w0rd'],
   ['azure storage', 'DefaultEndpointsProtocol=https;AccountName=acct;AccountKey=AbCdEf0123456789AbCdEf0123456789==;EndpointSuffix=core.windows.net', 'AbCdEf0123456789AbCdEf'],
+  ['password flag', 'mysql --password hunter2hunter2 -h db', 'hunter2hunter2'],
+  ['token flag, quoted', 'deploy --api-key "a b c d e f g"', 'b c d e'],
+  ['curl user', 'curl -s -u admin:hunter2hunter2 https://x.test', 'hunter2hunter2'],
+  ['quoted value with spaces', 'password: "my long secret phrase"', 'long secret phrase'],
+  ['json inside a string', '{"content":"{\\"password\\":\\"hunter2hunter2\\"}"}', 'hunter2hunter2'],
+  ['google oauth token', 'ya29.' + 'a0AfH6SMBx1234567890abcdef', 'a0AfH6SMBx1234567890'],
   ['private key', '-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\n-----END OPENSSH PRIVATE KEY-----', 'b3BlbnNzaC1rZXktdjEAAAAA'],
 ];
 
@@ -48,6 +54,8 @@ const SAFE = [
   'commit 3f2a9c1e5b7d and branch feature/sk-123-login',
   'https://github.com/MHRabea/tagteam-ai/issues/12',
   'If the session token expires, call refresh() again.',
+  'curl -s https://example.com/health',
+  'git commit -m "Rename the token field"',
 ];
 
 for (const [label, text, secret] of LEAKS) {

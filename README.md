@@ -25,6 +25,8 @@ Restart your agent in the repo. In Codex, review and trust the tagteam hooks fro
 
 ## First handoff
 
+**New here, or have two accounts?** Follow the [step-by-step quick start](docs/quick-start.md), or run `tt guide`.
+
 See the [complete Windows user guide](docs/user-guide.md) for setup, terminal recovery, and switching between Claude Code and Codex in the terminal or desktop apps.
 
 1. Sign in to each agent you want to use. For Codex CLI, run `codex login` and finish the browser sign-in. For the desktop app, sign in there and open your project.
@@ -430,14 +432,17 @@ Have a work and a personal login? Sign in to both once, then move your work betw
 points the agent at a separate config folder; you sign in with the agent's own login, and tagteam never reads or copies it.
 
 ```powershell
-tagteam auth                     # sign in to everything, and add a second Claude Code or ChatGPT account
-tagteam switch claude2           # save where you are and continue there
+tt auth                     # sign in to everything, and add a second Claude Code or ChatGPT account
+tt auth plans               # see your accounts, plans and who is signed in
+tt switch claude2           # save where you are and continue there
 ```
+
+[Step by step](docs/quick-start.md): new session, mid-task, or after a usage limit.
 
 To use a config folder you already have:
 
 ```powershell
-tagteam auth claude2 --config-dir ~/.claude-work
+tt auth claude2 --config-dir ~/.claude-work
 ```
 
 Moving between two logins of one provider is always your decision: `--auto-switch` never does it. Providers' terms may
@@ -457,7 +462,8 @@ An agent's private reasoning is not in any of these.
 
 - **Local-first:** data lives in `~/.tagteam/` and never enters your repo, except what you opt in to: `--shared` rules (`.tagteam/constraints.json`) and team handoffs (`.tagteam/handoff.json`, without your messages or transcript path).
 - **Keys:** kept in the OS key store: Windows DPAPI, macOS Keychain or Linux Secret Service (`secret-tool`). `profiles.json` holds only ciphertext or a reference. A key reaches the agent only through an environment variable, never as an argument.
-- **Logins:** tagteam never reads, stores or switches subscription logins. The `claude` profile uses Claude Code's own login.
+- **Logins:** tagteam never reads, copies or stores subscription logins. Each account signs in with the agent's own login, in the agent's own folder, and tagteam never changes between two accounts of one provider without you.
+- **Conversations:** a handover gives the next agent, and so its provider or account, parts of the last conversation. Turn that off in a project with `tt history off`.
 - **Redaction:** API keys, tokens, passwords, private keys and credentials in URLs are redacted before anything is saved or sent.
 - **Summarizer:** it is the only network call tagteam makes. Turn it off with `--no-summary`.
 
