@@ -63,6 +63,9 @@ export function writeConfig(cfg) {
 export const ACCOUNT_ENV = { claude: 'CLAUDE_CONFIG_DIR', codex: 'CODEX_HOME' };
 export const accountEnv = (p) => (p.configDir ? { [ACCOUNT_ENV[p.agent]]: p.configDir } : {});
 
+// Does this profile run on the user's own Claude Code or ChatGPT login, rather than a key or another provider?
+export const isLogin = (p) => Boolean(p && ACCOUNT_ENV[p.agent] && !needsKey(p) && !p.provider?.base_url && !p.env?.ANTHROPIC_BASE_URL);
+
 const NAME = /^[a-z0-9][a-z0-9_-]{0,39}$/i;
 
 export function buildProfile(name, opts = {}) {

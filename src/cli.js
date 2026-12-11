@@ -11,7 +11,7 @@ import { attachedMessages, readTranscript, recentUserMessages } from './transcri
 import { INSTALLERS, repoHasTagteamHooks } from './install.js';
 import { setup } from './setup.js';
 import { normaliseHook, sessionContext, denyTool } from './hooks.js';
-import { PRESETS, readConfig, buildProfile, saveProfile, removeProfile, setChain, promptHidden, needsKey } from './profiles.js';
+import { PRESETS, readConfig, buildProfile, saveProfile, removeProfile, setChain, promptHidden, needsKey, isLogin } from './profiles.js';
 
 const HELP = `tagteam — git-verified session handoffs for AI coding agents
 
@@ -34,6 +34,10 @@ Usage:
   tagteam run [profile] [--latest] [--new-terminal] [--no-summary] [--auto-switch] [--add-dir <folder>]
                                         Start an agent with the saved context; on exit save a handoff and offer the next
                                         profile. --auto-switch: if it stopped on a usage limit, start the next one without asking
+  tagteam auth [name ...] [--config-dir d]
+                                        Sign in to all your Claude Code and ChatGPT accounts once. A new name
+                                        (claude2, codex2) adds another account
+  tagteam switch <name> [--new-terminal] Save where you are and continue on another account or agent
   tagteam profile add <name> [--key] [--preset p] [--agent claude|codex|custom] [--base-url u] [--model m] [--command c]
   tagteam profile add <name> --account [--config-dir d]
                                         Second Claude Code or ChatGPT login (name it claude2, codex2, ...)
@@ -227,10 +231,23 @@ async function main() {
   }
 
   switch (cmd ?? 'run') {
+    case 'auth': {
+      const { auth } = await import('./accounts.js');
+      if ((await auth(args, { configDir: opt['config-dir'] })).length) process.exitCode = 1;
+      return;
+    }
+
+    case 'switch':
     case 'run': {
       const root = requireRoot();
       register(root);
-      if (opt.latest || command === 'resume') {
+      if (cmd === 'switch') {
+        const { saveBeforeSwitch, switchTarget } = await import('./accounts.js');
+        await switchTarget(args[0]);
+        const [latest] = store.listSessionHandoffs(root, process.env.TAGTEAM_TASK, 1);
+        if (latest?.task_id) process.env.TAGTEAM_TASK = latest.task_id;
+        console.log(`Continuing from checkpoint ${saveBeforeSwitch(root).id}.`);
+      } else if (opt.latest || command === 'resume') {
         const [handoff] = store.listSessionHandoffs(root, process.env.TAGTEAM_TASK, 1);
         if (!handoff) throw new Error('No saved checkpoint in the selected scope. Run tagteam session list to see saved work.');
         if (handoff.task_id) process.env.TAGTEAM_TASK = handoff.task_id;
@@ -272,7 +289,7 @@ async function main() {
         for (const n of names) {
           const p = profiles[n];
           if (!p) throw new Error(`No profile named "${n}". See: tagteam profile list`);
-          if (!['claude', 'codex'].includes(p.agent) || needsKey(p)) {
+          if (!isLogin(p)) {
             if (name) throw new Error(`"${n}" does not use a Claude Code or Codex login.`);
             continue;
           }

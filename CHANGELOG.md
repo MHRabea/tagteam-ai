@@ -14,8 +14,8 @@
   was cut off, read from the session's own transcript, so a session that died without saving loses nothing it had
   written down. `get_history` (MCP) and `tagteam history` show the whole conversation. Handovers keep a safety copy of
   uncommitted files, and a new handoff reminds the agent of open checks it left out.
-- **Second accounts.** `tagteam profile add claude2 --account` (or `codex2`) adds another login, kept in the agent's own
-  config folder. `--auto-switch` never moves between two logins of the same provider.
+- **Second accounts.** `tagteam auth` signs in to all your Claude Code and ChatGPT accounts once, and `tagteam switch
+  claude2` saves your place and continues on another one. `--auto-switch` never moves between two logins of the same provider.
 - **One less setup step.** `tagteam setup` now adds `claude` and `codex` profiles on your own logins when it finds
   those agents, so `tagteam profile add` is only needed for API keys and other providers.
 

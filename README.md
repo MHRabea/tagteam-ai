@@ -426,13 +426,18 @@ In the ChatGPT app, restart it after installing. Codex asks before it starts Cla
 
 ### Two accounts
 
-Have a work and a personal login? Give each its own profile. tagteam only points the agent at a separate config folder;
-you sign in with the agent's own login, and tagteam never reads or copies it.
+Have a work and a personal login? Sign in to both once, then move your work between them with one command. tagteam only
+points the agent at a separate config folder; you sign in with the agent's own login, and tagteam never reads or copies it.
 
 ```powershell
-tagteam profile add claude2 --account     # or --config-dir ~/.claude-work to use a folder you already have
-tagteam profile login claude2             # Claude Code's own sign-in; codex2 works the same for ChatGPT
-tagteam run claude2 --latest              # continue the same work there
+tagteam auth                     # sign in to everything, and add a second Claude Code or ChatGPT account
+tagteam switch claude2           # save where you are and continue there
+```
+
+To use a config folder you already have:
+
+```powershell
+tagteam auth claude2 --config-dir ~/.claude-work
 ```
 
 Moving between two logins of one provider is always your decision: `--auto-switch` never does it. Providers' terms may

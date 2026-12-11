@@ -275,6 +275,17 @@ test('--auto-switch never moves to another login of the same provider by itself'
   assert.deepEqual(asked, ['claude2'], 'the user decides');
 });
 
+test('--auto-switch crosses providers, but never comes back on the second login of a limited one', async () => {
+  saveProfile('claude', buildProfile('claude'), null);
+  saveProfile('codex', buildProfile('codex'), null);
+  saveProfile('claude2', buildProfile('claude2', { account: true }), null);
+  writeConfig({ ...readConfig(), chain: ['claude', 'claude2', 'codex'] });
+  limitTranscript();
+  process.env.FAKE_MODE = 'limit,save';
+  await run(ctx.root, { autoSwitch: true, summary: false, ask: async () => null, log: ctx.log });
+  assert.deepEqual(runs().map((r) => r.agent), ['claude', 'codex'], 'claude2 is skipped');
+});
+
 test('--auto-switch: when every profile is limited it stops and asks instead of looping', async () => {
   ctx.mock = await mockProvider({});
   profiles(ctx.mock.url);

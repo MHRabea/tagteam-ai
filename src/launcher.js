@@ -10,7 +10,7 @@ import { home, projectId, latestHandoff, validateTaskId, writeJson, writeFile } 
 import { gitState } from './git.js';
 import { capture, contextPack } from './handoff.js';
 import { mergeHook, HOOKS } from './install.js';
-import { readConfig, decryptKey, needsKey, accountEnv, ACCOUNT_ENV } from './profiles.js';
+import { readConfig, decryptKey, needsKey, isLogin, accountEnv, ACCOUNT_ENV } from './profiles.js';
 import { readTranscript, recentUserMessages, findCodexTranscript, detectLimit } from './transcript.js';
 import { summarize } from './summarize.js';
 
@@ -261,13 +261,11 @@ async function askNext(cfg, next) {
   return null;
 }
 
-// ask and log are replaceable so the whole loop can run under test without a terminal.
-// autoSwitch: when the session ended on a usage/rate limit, start the next profile without asking.
-// Each profile is auto-skipped at most once per run, so a chain where every provider is limited stops and asks.
 // Sign in to a profile's account with the agent's own login, or ask it whether it is signed in.
 export function nativeLogin(p, { status = false } = {}) {
   const args = p.agent === 'claude' ? ['auth', status ? 'status' : 'login'] : ['login', ...(status ? ['status'] : [])];
   const { cmd, pre } = resolveCommand(p.agent);
+  if (p.configDir) fs.mkdirSync(p.configDir, { recursive: true });
   return new Promise((resolve, reject) => {
     const child = spawn(cmd, [...pre, ...args], { env: cleanEnv(process.env, p), stdio: status ? 'ignore' : 'inherit', windowsHide: status });
     child.on('error', reject);
@@ -275,6 +273,9 @@ export function nativeLogin(p, { status = false } = {}) {
   });
 }
 
+// ask and log are replaceable so the whole loop can run under test without a terminal.
+// autoSwitch: when the session ended on a usage/rate limit, start the next profile without asking.
+// Each profile is auto-skipped at most once per run, so a chain where every provider is limited stops and asks.
 export async function run(root, { profile, summary = true, autoSwitch = false, addDirs = [], ask = askNext, log = console.log } = {}) {
   const cfg = readConfig();
   if (!Object.keys(cfg.profiles).length) throw new Error('No profiles yet. Start with: tagteam profile add claude');
@@ -301,11 +302,13 @@ export async function run(root, { profile, summary = true, autoSwitch = false, a
       limited.add(name);
       log(`! tagteam: ${name} stopped on a usage limit ("${limit.replace(/\s+/g, ' ').slice(0, 100)}").`);
     }
-    // Never by itself to another login of the same provider: moving between accounts is the user's decision.
-    const sameProvider = next && cfg.profiles[next]?.agent === p.agent && !needsKey(p) && !needsKey(cfg.profiles[next]);
-    if (autoSwitch && limit && next && next !== name && !sameProvider && !limited.has(next)) {
-      log(`↪ tagteam: --auto-switch: continuing with ${next}.`);
-      name = next;
+    // Never by itself to another login of a provider that hit its limit: moving between accounts is the user's decision.
+    const at = cfg.chain.indexOf(name);
+    const auto = [...cfg.chain.slice(at + 1), ...cfg.chain.slice(0, at + 1)].find((n) => !limited.has(n) &&
+      !(isLogin(cfg.profiles[n]) && [...limited].some((l) => isLogin(cfg.profiles[l]) && cfg.profiles[l].agent === cfg.profiles[n].agent)));
+    if (autoSwitch && limit && auto) {
+      log(`↪ tagteam: --auto-switch: continuing with ${auto}.`);
+      name = auto;
       continue;
     }
     name = await ask(cfg, next);

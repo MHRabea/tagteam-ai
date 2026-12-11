@@ -12,6 +12,7 @@ import { readHistory, renderHistory, sessionTranscripts, stoppedAt } from '../sr
 import { findCodexTranscript } from '../src/transcript.js';
 import { buildProfile, saveProfile, readConfig } from '../src/profiles.js';
 import { buildLaunch, cleanEnv } from '../src/launcher.js';
+import { auth, saveBeforeSwitch, switchTarget } from '../src/accounts.js';
 
 let env0;
 let root;
@@ -212,4 +213,85 @@ test('a second Codex account: the launch and its MCP server both use its folder'
   }
   assert.equal(spec.env.CODEX_HOME, p.configDir);
   assert.ok(spec.args.some((a) => a.startsWith('mcp_servers.tagteam.env=') && a.includes('CODEX_HOME')));
+});
+
+// --- tagteam auth / switch
+
+// A stand-in for the agents' own login: `signedIn` holds the config folders (or agent names) that are signed in.
+const fakeLogin = (signedIn, works = true) => {
+  const calls = [];
+  const login = async (p, { status = false } = {}) => {
+    const id = p.configDir ?? p.agent;
+    if (status) return signedIn.has(id) ? 0 : 1;
+    calls.push(id);
+    if (works) signedIn.add(id);
+    return works ? 0 : 1;
+  };
+  return { login, calls };
+};
+const quiet = { log: () => {} };
+
+test('auth: one go signs in to every account, adds second ones, and skips those already signed in', async () => {
+  const { login, calls } = fakeLogin(new Set(['claude']));
+  const asked = [];
+  const left = await auth([], { ...quiet, interactive: true, login, onPath: () => true, ask: async (q) => (asked.push(q), /ChatGPT/.test(q)) });
+  assert.deepEqual(left, []);
+  assert.equal(asked.length, 2);
+  const { profiles, chain } = readConfig();
+  assert.deepEqual(Object.keys(profiles), ['claude', 'codex', 'codex2']);
+  assert.deepEqual(chain, ['claude', 'codex']);
+  assert.deepEqual(calls, ['codex', profiles.codex2.configDir]);
+
+  // Again: nothing to sign in to.
+  calls.length = 0;
+  await auth([], { ...quiet, interactive: true, login, onPath: () => true, ask: async () => false });
+  assert.deepEqual(calls, []);
+});
+
+test('auth by name: adds the account, uses an existing folder, refuses a key profile, reports what is signed out', async () => {
+  const dir = tmp('tagteam-acct-');
+  const { login } = fakeLogin(new Set([dir]));
+  assert.deepEqual(await auth(['claude2'], { ...quiet, configDir: dir, login }), []);
+  assert.equal(readConfig().profiles.claude2.configDir, dir);
+  assert.deepEqual(await auth(['codex2'], { ...quiet, interactive: false, login }), ['codex2']);
+  assert.deepEqual(await auth(['codex3'], { ...quiet, interactive: true, login: fakeLogin(new Set(), false).login }), ['codex3']);
+  await assert.rejects(auth(['claude2'], { ...quiet, configDir: tmp('x-'), login }), /already exists/);
+  await assert.rejects(auth(['a', 'b'], { ...quiet, configDir: dir, login }), /exactly one/);
+  await assert.rejects(auth(['deepseek'], { ...quiet, login }), /logins/);
+});
+
+test('switch: signs in first when needed, and names the choices when it cannot', async () => {
+  saveProfile('claude', buildProfile('claude'), null);
+  saveProfile('claude2', buildProfile('claude2', { account: true }), null);
+  const { login, calls } = fakeLogin(new Set(['claude']));
+  assert.equal(await switchTarget('claude', { ...quiet, login }), 'claude');
+  await assert.rejects(switchTarget('claude2', { ...quiet, interactive: false, login }), /tagteam auth claude2/);
+  assert.equal(await switchTarget('claude2', { ...quiet, interactive: true, login }), 'claude2');
+  assert.equal(calls.length, 1);
+  await assert.rejects(switchTarget(undefined, quiet), /claude, claude2/);
+  await assert.rejects(switchTarget('nope', quiet), /tagteam auth nope/);
+});
+
+test('switch saves the place: keeps the agent handoff and its transcript, and finds an unsaved Codex session', () => {
+  process.env.CODEX_HOME = tmp('tagteam-cx-');
+  const file = KILLED();
+  capture(root, { source: 'agent', transcript_path: file, fields: HandoffInput.parse({ task: { title: 'Retry' }, next_action: 'Wire it' }) });
+  const old = new Date(Date.now() - 3_600_000);
+  fs.utimesSync(file, old, old);
+  const before = store.latestHandoff(root);
+  assert.equal(saveBeforeSwitch(root).id, before.id, 'nothing changed, so nothing to save');
+
+  write(root, 'a.txt', 'more');
+  const h = saveBeforeSwitch(root);
+  assert.notEqual(h.id, before.id);
+  assert.equal(h.next_action, 'Wire it');
+  assert.equal(h.transcript_path, file, 'an hour old, and still the last session');
+
+  const dir = path.join(process.env.CODEX_HOME, 'sessions');
+  fs.mkdirSync(dir, { recursive: true });
+  const rollout = path.join(dir, 'rollout.jsonl');
+  fs.writeFileSync(rollout, [{ type: 'session_meta', payload: { cwd: root } }, { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Ship the parser' }] } }].map((l) => JSON.stringify(l)).join('\n'));
+  fs.utimesSync(rollout, new Date(Date.now() + 1000), new Date(Date.now() + 1000));
+  assert.equal(saveBeforeSwitch(root).transcript_path, rollout);
+  assert.match(contextPack(root), /Ship the parser/);
 });
