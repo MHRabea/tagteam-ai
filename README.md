@@ -372,7 +372,8 @@ tagteam profile add other  --agent custom --command "my-agent --prompt-file {con
 | `tagteam check [--base ref]` | For CI and pre-push: files changed on the branch vs the rules (exit 2 on a hit). Needs no saved handoff |
 | `tagteam doctor` | Check node, git, agents, keys and the repo (exit 1 on problems) |
 | `tagteam resume` | Print the context pack |
-| `tagteam log` / `tagteam show [id]` | Handoff history |
+| `tagteam log [--limit N \| --all]` | List the newest handoffs: 20 by default, `--limit N` for a different count, `--all` for every handoff |
+| `tagteam show [id]` | Show a handoff (default: latest) |
 | `tagteam constraint` / `tagteam decision` | Add a rule (`--shared`: for the whole team, in the repo) or record a decision. `constraint list`, `edit <n>` and `remove <n>` manage saved rules |
 | `tagteam setup [--agent a,b] [--dry-run]` | Register the repo, wire every agent found on this machine (or the ones named) and add login profiles for Claude Code and Codex |
 | `tagteam delegate --task <id> "<brief>"` | Hand one task to Codex (ChatGPT login or OpenAI key) in its own worktree and branch, then report files changed, rule hits, scope and your tests. `delegate status <id>` shows the result |

@@ -51,7 +51,7 @@ Usage:
   tagteam share [on|off]                Team mode: write the latest handoff to .tagteam/handoff.json (commit it).
                                         on: automatically share unnamed agent handoffs
   tagteam report [--base <ref>]         Markdown summary for a PR: shared handoff, changes since it, constraint hits
-  tagteam log                           List handoffs
+  tagteam log [--limit N | --all]       List the newest handoffs (default: 20)
   tagteam show [id]                     Show a handoff (default: latest)
   tagteam constraint "<text>" [--paths "a/**,b"] [--shared] [--warn-only]
                                         --shared: save in .tagteam/constraints.json (commit it). --warn-only: never block edits
@@ -181,8 +181,8 @@ function describeRule(c) {
 
 const register = (root) => store.ensureProject(root, redact(remoteUrl(root)));
 
-function sessionLimit() {
-  if (opt.limit === undefined) return opt.all ? Infinity : 4;
+function listLimit(fallback) {
+  if (opt.limit === undefined) return opt.all ? Infinity : fallback;
   const limit = Number(opt.limit);
   if (!/^\d+$/.test(opt.limit) || !Number.isSafeInteger(limit) || limit < 1) throw new Error('--limit must be a positive integer.');
   return limit;
@@ -215,6 +215,10 @@ async function main() {
   if (opt.task !== undefined) process.env.TAGTEAM_TASK = store.validateTaskId(opt.task);
   if (opt.version || cmd === 'version') return console.log(VERSION);
   if (opt.help || cmd === 'help') return console.log(HELP);
+  if (cmd !== 'log' && cmd !== 'sessions') {
+    if (opt.limit !== undefined) throw new Error('--limit can only be used with tagteam log or tagteam session list.');
+    if (opt.all) throw new Error('--all can only be used with tagteam log or tagteam session list.');
+  }
   if (!cmd && !Object.keys(readConfig().profiles).length) {
     return console.log(`${HELP}\n\nFirst run? Add a profile: tagteam profile add claude`);
   }
@@ -514,7 +518,7 @@ async function main() {
     case 'sessions': {
       const roots = opt.all ? store.registeredRoots() : [requireRoot()];
       const taskId = process.env.TAGTEAM_TASK;
-      const limit = sessionLimit();
+      const limit = listLimit(4);
       const sessions = roots.flatMap((root) => store.listSessionHandoffs(root, taskId, limit).map((handoff) => ({ root, handoff })))
         .sort((a, b) => b.handoff.id.localeCompare(a.handoff.id, 'en', { numeric: true })).slice(0, limit);
       if (!sessions.length) {
@@ -566,8 +570,10 @@ async function main() {
     }
 
     case 'log': {
+      if (opt.all && opt.limit !== undefined) throw new Error('--limit and --all cannot be used together.');
+      const limit = listLimit(20);
       const root = requireRoot();
-      const ids = store.listHandoffs(root).slice(0, 20);
+      const ids = store.listHandoffs(root).slice(0, limit);
       if (!ids.length) return console.log('No handoffs yet.');
       for (const id of ids) {
         const h = store.readHandoff(root, id);
