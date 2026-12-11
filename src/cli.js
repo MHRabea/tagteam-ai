@@ -61,6 +61,10 @@ Usage:
   tagteam decision "<text>" [--why "..."]
   tagteam guard [on|off]                Block agent edits to protected paths (Claude Code hook; default on)
   tagteam verify [--yes] [--timeout s]  Re-run the handoff's test command and compare with what it claims (exit 2 on a false pass)
+  tagteam delegate --task <id> "<brief>" [--to profile] [--paths "a/**,b"] [--test "npm test"] [--minutes n]
+                                        Hand one task to Codex (ChatGPT login or OpenAI key) in its own worktree and branch,
+                                        then report files changed, rule hits, scope and your tests (exit 2 on problems)
+  tagteam delegate status <id>          Show the result of a delegation
   tagteam mcp                           Start the MCP server (stdio)
   tagteam doctor                        Check node, git, agents, keys and the repo (exit 1 on problems)
   tagteam --version                     Print the installed version
@@ -114,6 +118,9 @@ try {
       details: { type: 'boolean' },
       latest: { type: 'boolean' },
       'new-terminal': { type: 'boolean' },
+      to: { type: 'string' },
+      test: { type: 'string' },
+      minutes: { type: 'string' },
     },
   });
 } catch (e) {
@@ -459,6 +466,30 @@ async function main() {
       // 2: the claim is false. 1: nothing could be checked (not a test failure).
       if (v.ok === false) process.exitCode = 2;
       else if (v.ok === null) process.exitCode = 1;
+      return;
+    }
+
+    case 'delegate': {
+      const root = requireRoot();
+      register(root);
+      const { delegate, readDelegation, renderDelegation } = await import('./delegate.js');
+      if (args[0] === 'status') {
+        const r = readDelegation(root, store.validateTaskId(args[1] ?? opt.task ?? ''));
+        if (!r) throw new Error(`No delegation named "${args[1] ?? opt.task}" in this repo.`);
+        return console.log(renderDelegation(r));
+      }
+      const minutes = opt.minutes === undefined ? undefined : Number(opt.minutes);
+      if (minutes !== undefined && !(minutes > 0)) throw new Error('--minutes must be a positive number.');
+      const r = await delegate(root, {
+        brief: args.join(' '),
+        taskId: opt.task,
+        to: opt.to,
+        allowedPaths: opt.paths ? opt.paths.split(',').map((x) => x.trim()).filter(Boolean) : [],
+        test: opt.test,
+        timeoutMin: minutes,
+      });
+      console.log(`\n${renderDelegation(r)}`);
+      if (!r.ok) process.exitCode = 2;
       return;
     }
 

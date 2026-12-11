@@ -4,6 +4,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { INSTALLERS } from './install.js';
 import { resolveCommand } from './launcher.js';
+import { readConfig, buildProfile, saveProfile } from './profiles.js';
+
+// Agents that `tagteam run` and `tagteam delegate` can start on the user's own login, so no key is needed.
+// setup adds a profile for each one it finds, which saves the user the `tagteam profile add` step.
+const LOGIN_PROFILES = { claude: 'Claude Code login', codex: 'Codex login (ChatGPT plan)' };
 
 const onPathDefault = (name) => {
   try {
@@ -56,6 +61,15 @@ export function setup(root, { agents = null, dryRun = false, ...deps } = {}) {
       continue;
     }
     lines.push(`✓ ${agent} (${why})`, ...INSTALLERS[agent](root).map((l) => `    ${l}`));
+  }
+  const profiles = readConfig().profiles;
+  for (const { agent } of targets) {
+    if (!LOGIN_PROFILES[agent] || profiles[agent]) continue;
+    if (dryRun) lines.push(`would add profile ${agent} (${LOGIN_PROFILES[agent]}, no key)`);
+    else {
+      saveProfile(agent, buildProfile(agent), null);
+      lines.push(`✓ profile ${agent} (${LOGIN_PROFILES[agent]}, no key stored)`);
+    }
   }
   const missed = Object.keys(INSTALLERS).filter((a) => !targets.some((t) => t.agent === a));
   if (missed.length && !agents) lines.push(`Not found here: ${missed.join(', ')}. Add one later with tagteam install <agent>.`);

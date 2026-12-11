@@ -28,12 +28,8 @@ Restart your agent in the repo. In Codex, review and trust the tagteam hooks fro
 See the [complete Windows user guide](docs/user-guide.md) for setup, terminal recovery, and switching between Claude Code and Codex in the terminal or desktop apps.
 
 1. Sign in to each agent you want to use. For Codex CLI, run `codex login` and finish the browser sign-in. For the desktop app, sign in there and open your project.
-2. In a terminal in your Git checkout, run these once:
-
-   ```powershell
-   tagteam profile add claude
-   tagteam profile add codex
-   ```
+2. In a terminal in your Git checkout, run `tagteam setup` once. It wires every agent it finds and adds a `claude`
+   and a `codex` profile on your own logins (no keys), so there is nothing else to configure.
 
 3. Start a task in Claude Code, then ask it to save a handoff after a meaningful step. In Claude Code you can use `/handoff`.
 
@@ -378,13 +374,37 @@ tagteam profile add other  --agent custom --command "my-agent --prompt-file {con
 | `tagteam resume` | Print the context pack |
 | `tagteam log` / `tagteam show [id]` | Handoff history |
 | `tagteam constraint` / `tagteam decision` | Add a rule (`--shared`: for the whole team, in the repo) or record a decision. `constraint list`, `edit <n>` and `remove <n>` manage saved rules |
-| `tagteam setup [--agent a,b] [--dry-run]` | Register the repo and wire every agent found on this machine (or the ones named) |
+| `tagteam setup [--agent a,b] [--dry-run]` | Register the repo, wire every agent found on this machine (or the ones named) and add login profiles for Claude Code and Codex |
+| `tagteam delegate --task <id> "<brief>"` | Hand one task to Codex (ChatGPT login or OpenAI key) in its own worktree and branch, then report files changed, rule hits, scope and your tests. `delegate status <id>` shows the result |
 | `tagteam install <agent>` | Per-repo wiring: `claude`, `gemini`, `antigravity`, `codex`, `opencode`, `cursor`, `cline`, `aider` |
 | `tagteam share [on\|off]` | Team mode: write handoffs to `.tagteam/handoff.json` for teammates |
 | `tagteam report [--base ref]` | Pull request summary: the shared handoff, what changed since it, protected paths touched |
-| `tagteam mcp` | MCP server: `get_context`, `save_handoff`, `add_decision`, `add_constraint`, `update_memory`, `list_handoffs` |
+| `tagteam mcp` | MCP server: `get_context`, `save_handoff`, `add_decision`, `add_constraint`, `update_memory`, `list_handoffs`, `delegate_task`, `delegate_status` |
 
 In Claude Code, `/handoff` saves a handoff written by the agent itself, and the `tagteam` skill tells the agent when to use tagteam on its own: check drift at session start, record rules and decisions as they come up, save a handoff before it stops, and run `tagteam status` before committing. `tagteam run` installs both at user level (`~/.claude/commands/handoff.md`, `~/.claude/skills/tagteam/SKILL.md`) and never overwrites files of your own with the same name. The skill is plain [templates/skill/SKILL.md](templates/skill/SKILL.md), so any agent that reads Agent Skills can use it.
+
+## Hand a task to ChatGPT: `tagteam delegate`
+
+Switching agents moves the whole session. Delegating hands over one bounded task while your agent keeps working:
+tests for a module, a self-contained refactor, a second implementation to compare.
+
+```powershell
+tagteam delegate --task retry-tests --paths "test/**" --test "npm test" "Add tests for backoff() in src/net/retry.js"
+```
+
+In Claude Code you don't type this: ask Claude to hand the task to ChatGPT, or use `/delegate`. It calls the MCP
+tool `delegate_task`, keeps working, and reads the result with `delegate_status`.
+
+1. **Isolated.** Codex runs headless (`codex exec`) in its own git worktree on branch `tagteam/delegate/<task>`, on
+   your ChatGPT login (`codex` profile) or OpenAI key (`openai` profile). Your checkout is never touched.
+2. **Measured, not trusted.** When it exits, tagteam lists the files it changed, checks them against your rules and
+   `--paths`, and runs **your** test command (from `--test` or `"delegate": { "test": "npm test" }` in
+   `~/.tagteam/profiles.json`), never one the delegate wrote. It compares that with what the delegate claims.
+3. **Nothing merged.** The branch waits for review; the report gives the diff, merge and clean-up commands.
+
+A worktree starts without installed dependencies, so make the test command install them if needed
+(`"npm ci && npm test"`). Other settings under `"delegate"`: `to` (profile, default `codex`), `timeoutMin` (30),
+`sandbox` (Codex sandbox mode, default `workspace-write`).
 
 ## Security and privacy
 
