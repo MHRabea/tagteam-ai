@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.0 (2026-12-11)
 
 - **`tagteam delegate`: hand one task to ChatGPT.** Codex runs headless on your ChatGPT login or OpenAI key, in its
   own git worktree and branch, while your agent keeps working. tagteam then reports the files it changed, rule
