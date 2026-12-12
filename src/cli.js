@@ -7,7 +7,7 @@ import * as store from './store.js';
 import { gitRoot, remoteUrl } from './git.js';
 import { redact } from './redact.js';
 import { capture, contextPack, handoffReceipt, handoffTime, statusReport, renderHandoff, HandoffInput, checkRange, prReport, statusJson } from './handoff.js';
-import { attachedMessages, readTranscript, recentUserMessages } from './transcript.js';
+import { attachedMessages, readTranscript, recentUserMessages, transcriptBelongs } from './transcript.js';
 import { INSTALLERS, repoHasTagteamHooks } from './install.js';
 import { setup } from './setup.js';
 import { normaliseHook, sessionContext, denyTool } from './hooks.js';
@@ -388,6 +388,12 @@ async function main() {
       if (!root) return; // hook fired outside a git repo: nothing to save
       if (pluginDefers(root)) return;
       register(root);
+      const attachedTask = store.sessionTask(root, hook.session_id);
+      // A session that started in another folder: save git state only, none of its conversation.
+      if (hook.transcript_path && !attachedTask && !transcriptBelongs(hook.transcript_path, root)) {
+        delete hook.transcript_path;
+        delete hook.prompt;
+      }
       const history = hook.transcript_path && (!opt.agent || opt.agent === 'codex') ? readTranscript(hook.transcript_path) : [];
       const messages = recentUserMessages(hook.transcript_path, 5, 500, history);
       const assistant = history.findLast((message) => message.role === 'assistant')?.text.slice(0, 1200);
@@ -398,7 +404,7 @@ async function main() {
         agent: opt.agent || (opt.auto ? 'claude-code' : undefined),
         session_id: hook.session_id,
         fields,
-        taskId: process.env.TAGTEAM_TASK ?? store.sessionTask(root, hook.session_id),
+        taskId: process.env.TAGTEAM_TASK ?? attachedTask,
         recent_user_messages: messages.length ? messages.slice(-5) : undefined,
         recent_assistant_message: assistant,
         submittedPrompt,

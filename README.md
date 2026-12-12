@@ -230,7 +230,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: MHRabea/tagteam-ai@v0.8.1
+      - uses: MHRabea/tagteam-ai@v0.8.2
 ```
 
 The same rule your AI agent was told about at session start is the one your CI checks, so an agent (or a person) can't quietly change a file you protected.
@@ -258,7 +258,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: MHRabea/tagteam-ai@v0.8.1
+      - uses: MHRabea/tagteam-ai@v0.8.2
         with:
           comment: true
 ```
@@ -424,7 +424,8 @@ permission is denied, apart from what your own Claude Code settings already allo
 | Claude Code | `claude plugin marketplace add MHRabea/tagteam-ai`, then `claude plugin install tagteam@tagteam` | `/tagteam:chatgpt` to continue in ChatGPT, or `/tagteam:chatgpt <task>` to hand it one task |
 | ChatGPT (Codex CLI, or Codex in the desktop app) | `npm install -g tagteam-ai`, `codex plugin marketplace add MHRabea/tagteam-ai`, then `codex plugin add tagteam@tagteam` | Say "hand this to Claude Code" |
 
-In the ChatGPT app, restart it after installing. Codex asks before it starts Claude Code.
+In the ChatGPT app, restart it after installing. Codex asks before it starts Claude Code. The app's **Work** mode
+currently loads only the plugin's instructions, not its tools: use the Codex CLI or a Codex session for the tools.
 
 ### Two accounts
 

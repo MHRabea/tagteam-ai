@@ -51,6 +51,50 @@ export function readTranscript(file) {
   return out;
 }
 
+// The folder a session started in: Claude Code writes cwd on its entries, Codex in session_meta.
+// null when the transcript doesn't say (other agents, old files).
+export function sessionStartCwd(file) {
+  let text;
+  try {
+    const fd = fs.openSync(file, 'r');
+    try {
+      const buf = Buffer.alloc(256 * 1024);
+      text = buf.toString('utf8', 0, fs.readSync(fd, buf, 0, buf.length, 0));
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    return null;
+  }
+  for (const line of text.split('\n')) {
+    let e;
+    try {
+      e = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    const cwd = e?.type === 'session_meta' ? e.payload?.cwd : e?.cwd;
+    if (typeof cwd === 'string' && cwd) return cwd.replace(/^\\\\\?\\/, '');
+  }
+  return null;
+}
+
+const samePath = (p) => {
+  const s = path.resolve(p);
+  return process.platform === 'win32' ? s.toLowerCase() : s;
+};
+
+// Whether a session's conversation may be saved for this repo: only if the session started inside it.
+// A session that started elsewhere and only ran commands here (its hooks then fire with this cwd)
+// must not leave its conversation about another project in this one.
+export function transcriptBelongs(file, root) {
+  const cwd = sessionStartCwd(file);
+  if (!cwd || !path.isAbsolute(cwd)) return true;
+  const c = samePath(cwd);
+  const r = samePath(root);
+  return c === r || c.startsWith(r.endsWith(path.sep) ? r : r + path.sep);
+}
+
 export function recentUserMessages(file, n = 5, max = 500, messages = readTranscript(file)) {
   return messages
     .filter((m) => m.role === 'user')

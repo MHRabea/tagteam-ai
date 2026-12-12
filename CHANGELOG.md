@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.2 (2026-12-12)
+
+- **A conversation stays with its own project.** When an agent session started in one folder and then ran commands
+  in another repo, tagteam's automatic save could store that session's recent messages as the other repo's handoff,
+  and the next agent there would see them. Now a session's conversation is saved only for the repo it started in
+  (or one you attached it to with `tagteam attach`); elsewhere only the git state is saved.
+- The README says the ChatGPT app's Work mode loads the plugin's instructions but not its tools.
+
 ## 0.8.1 (2026-12-12)
 
 - **`tagteam decision list` lists your decisions.** It used to save a new decision named "list". `tagteam decision
