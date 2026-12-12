@@ -74,12 +74,15 @@ export function briefFields(brief, allowedPaths = []) {
 // Claude Code runs with `claude -p`. It has no sandbox here, so it gets file edits in the worktree, tagteam's own
 // tools and the user's configured test command (which tagteam runs afterwards anyway); anything else that would
 // ask for permission is denied. Its SessionStart hook loads the context pack.
+// tagteam's own tools under both names: as a standalone MCP server, and as the Claude Code plugin's server.
+const TAGTEAM_TOOLS = ['get_context', 'save_handoff'].flatMap((t) => [`mcp__tagteam__${t}`, `mcp__plugin_tagteam_tagteam__${t}`]);
+
 export function headlessSpec(spec, settings, task, agent = 'codex') {
   if (agent === 'claude') {
     const test = /^[^()\r\n]+$/.test(settings.test ?? '') ? [`Bash(${settings.test})`, `PowerShell(${settings.test})`] : [];
     return {
       ...spec,
-      args: ['-p', '--permission-mode', 'acceptEdits', '--allowedTools', 'mcp__tagteam__get_context', 'mcp__tagteam__save_handoff', ...test, ...spec.args.filter((a) => a !== CLAUDE_START)],
+      args: ['-p', '--permission-mode', 'acceptEdits', '--allowedTools', ...TAGTEAM_TOOLS, ...test, ...spec.args.filter((a) => a !== CLAUDE_START)],
       input: `# Your task, in full\n\n${task}\n`,
     };
   }
@@ -246,8 +249,8 @@ export async function delegate(root, { brief, taskId, to, allowedPaths = [], tes
   const violations = checkGuardrails(rules, files);
   const scope = outOfScope(files, allowedPaths);
   const ownRules = files.filter((f) => matchesPath('.tagteam', f));
-  const h = store.latestHandoff(wt, taskId);
-  const handoff = h && h.reason !== 'delegate' && Date.parse(h.created_at) >= started ? h : null;
+  // Only a handoff the delegate saved itself: hook checkpoints from its session only repeat the brief.
+  const handoff = ownHandoff(wt, taskId, started);
 
   let tests = null;
   if (settings.test) {
@@ -296,6 +299,15 @@ export async function delegate(root, { brief, taskId, to, allowedPaths = [], tes
   const record = JSON.parse(result);
   store.writeJson(recordFile(root, taskId), record);
   return record;
+}
+
+function ownHandoff(wt, taskId, started) {
+  for (const id of store.listHandoffs(wt)) {
+    const h = store.readHandoff(wt, id);
+    if (!h || Date.parse(h.created_at) < started) continue;
+    if (h.source === 'agent' && h.reason !== 'delegate' && (h.task_id ?? undefined) === taskId) return h;
+  }
+  return null;
 }
 
 // A record that still says running after its process has gone was cut short (killed, machine restarted).

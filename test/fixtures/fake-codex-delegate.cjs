@@ -2,6 +2,7 @@
 //   - appends { args, cwd, env, input (stdin) } to FAKE_DELEGATE_LOG,
 //   - writes the files in FAKE_DELEGATE_WRITES (JSON { "rel/path": "content" }),
 //   - saves a handoff through `tagteam capture --json` when FAKE_DELEGATE_HANDOFF holds its JSON,
+//   - saves a hook-style checkpoint (`tagteam capture --auto`) when FAKE_DELEGATE_CHECKPOINT is set,
 //   - exits with FAKE_DELEGATE_EXIT (default 0).
 'use strict';
 const fs = require('node:fs');
@@ -22,6 +23,12 @@ for (const [rel, content] of Object.entries(JSON.parse(process.env.FAKE_DELEGATE
 if (process.env.FAKE_DELEGATE_HANDOFF) {
   const r = spawnSync(process.execPath, [process.env.FAKE_TAGTEAM_CLI, 'capture', '--json', '--agent', 'fake-codex'], {
     cwd, env: process.env, input: process.env.FAKE_DELEGATE_HANDOFF, encoding: 'utf8',
+  });
+  if (r.status !== 0) process.stderr.write(r.stderr);
+}
+if (process.env.FAKE_DELEGATE_CHECKPOINT) {
+  const r = spawnSync(process.execPath, [process.env.FAKE_TAGTEAM_CLI, 'capture', '--auto', '--reason', 'checkpoint'], {
+    cwd, env: process.env, input: '{}', encoding: 'utf8',
   });
   if (r.status !== 0) process.stderr.write(r.stderr);
 }

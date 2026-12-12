@@ -115,6 +115,8 @@ test('delegating to Claude Code: headless, edits only, and it cannot delegate in
   assert.equal(run.env.TAGTEAM_DELEGATED, '1');
   assert.equal(process.env.TAGTEAM_DELEGATED, undefined);
   assert.equal(headlessSpec({ args: [] }, { test: 'npm test' }, 't', 'claude').args.includes('Bash(npm test)'), true);
+  // The plugin's server names its tools differently, and the delegate must be able to save its handoff either way.
+  for (const t of ['mcp__tagteam__save_handoff', 'mcp__plugin_tagteam_tagteam__save_handoff']) assert.equal(run.args.includes(t), true, t);
 
   process.env.FAKE_DELEGATE_WRITES = '{}';
   process.env.FAKE_DELEGATE_EXIT = '1';
@@ -286,5 +288,18 @@ test('MCP: an agent starts a delegation itself and reads the result', async () =
     assert.match(await say('delegate_status', { task_id: 'nothing' }), /No delegation named "nothing"/);
   } finally {
     await client.close();
+  }
+});
+
+test('a hook checkpoint from the delegate\'s session is not reported as its handoff', async () => {
+  process.env.FAKE_DELEGATE_WRITES = JSON.stringify({ 'test/cp.test.js': 'x\n' });
+  process.env.FAKE_DELEGATE_CHECKPOINT = '1';
+  try {
+    const r = await delegate(root, { brief: 'Add a checkpoint test', taskId: 'cp', log: quiet });
+    assert.equal(r.handoff, null);
+    assert.match(renderDelegation(r), /saved no handoff of its own/);
+    assert.doesNotMatch(renderDelegation(r), /Delegate's next step/);
+  } finally {
+    delete process.env.FAKE_DELEGATE_CHECKPOINT;
   }
 });

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.3 (2026-12-12)
+
+- **A Claude Code delegate can save its handoff again.** When tagteam is installed as the Claude Code plugin, its tools
+  have the plugin's names, and `tagteam delegate --to claude` only allowed the standalone names, so the delegate's
+  `save_handoff` call was refused. Both names are allowed now.
+- **The delegate report shows only the delegate's own handoff.** If the delegate saved none, the report used an
+  automatic checkpoint from its session, which repeated the brief as "Delegate's next step". Now it says the delegate
+  saved no handoff of its own.
+
 ## 0.8.2 (2026-12-12)
 
 - **A conversation stays with its own project.** When an agent session started in one folder and then ran commands
