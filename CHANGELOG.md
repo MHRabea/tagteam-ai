@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.1 (2026-12-12)
+
+- **`tagteam decision list` lists your decisions.** It used to save a new decision named "list". `tagteam decision
+  remove <n>` deletes one, and `--json` prints them for scripts.
+
 ## 0.8.0 (2026-12-11)
 
 - **`tagteam delegate`: hand one task to ChatGPT.** Codex runs headless on your ChatGPT login or OpenAI key, in its

@@ -69,6 +69,7 @@ Usage:
   tagteam constraint edit <n> [--text "..."] [--paths "a/**"] [--no-paths] [--warn-only | --block]
   tagteam constraint remove <n>         Delete rule n (numbers from constraint list)
   tagteam decision "<text>" [--why "..."]
+  tagteam decision list [--json] | remove <n>
   tagteam guard [on|off]                Block agent edits to protected paths (Claude Code hook; default on)
   tagteam history [n] [--limit N]       Show what was said and done in the latest session (or the nth newest)
   tagteam history on|off                off: never save or hand over conversations in this repo
@@ -716,7 +717,21 @@ async function main() {
 
     case 'decision': {
       const root = requireRoot();
-      if (!args[0]) throw new Error('Usage: tagteam decision "<text>" [--why "..."]');
+      const sub = opt.why === undefined && args.length === 1 ? args[0] : null;
+      if (sub === 'list' || sub === 'remove' || (args[0] === 'remove' && args.length === 2 && opt.why === undefined)) {
+        if (args[0] === 'list') {
+          const list = store.readDecisions(root);
+          if (opt.json) return console.log(JSON.stringify(list, null, 2));
+          if (!list.length) return console.log('No decisions saved. Add one with: tagteam decision "<text>" [--why "..."]');
+          list.forEach((d, i) => console.log(`${String(i + 1).padStart(3)}. ${d.date}  ${d.decision}${d.why ? `\n       why: ${d.why}` : ''}`));
+          return console.log('\nRemove one: tagteam decision remove <n>');
+        }
+        const n = Number(args[1]);
+        if (!Number.isInteger(n) || n < 1) throw new Error('Usage: tagteam decision remove <number>. See the numbers with: tagteam decision list');
+        const gone = store.removeDecision(root, n);
+        return console.log(`Removed decision ${n}: ${gone.decision}`);
+      }
+      if (!args[0]) throw new Error('Usage: tagteam decision "<text>" [--why "..."] | list | remove <n>');
       register(root);
       store.addDecision(root, { date: new Date().toISOString().slice(0, 10), decision: redact(args[0]), ...(opt.why ? { why: redact(opt.why) } : {}) });
       return console.log('Decision saved.');

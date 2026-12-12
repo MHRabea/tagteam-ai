@@ -230,7 +230,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: MHRabea/tagteam-ai@v0.8.0
+      - uses: MHRabea/tagteam-ai@v0.8.1
 ```
 
 The same rule your AI agent was told about at session start is the one your CI checks, so an agent (or a person) can't quietly change a file you protected.
@@ -258,7 +258,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: MHRabea/tagteam-ai@v0.8.0
+      - uses: MHRabea/tagteam-ai@v0.8.1
         with:
           comment: true
 ```
@@ -375,13 +375,13 @@ tagteam profile add other  --agent custom --command "my-agent --prompt-file {con
 | `tagteam doctor` | Check node, git, agents, keys and the repo (exit 1 on problems) |
 | `tagteam resume` | Print the context pack |
 | `tagteam log` / `tagteam show [id]` | Handoff history |
-| `tagteam constraint` / `tagteam decision` | Add a rule (`--shared`: for the whole team, in the repo) or record a decision. `constraint list`, `edit <n>` and `remove <n>` manage saved rules |
+| `tagteam constraint` / `tagteam decision` | Add a rule (`--shared`: for the whole team, in the repo) or record a decision. `constraint list`, `edit <n>` and `remove <n>` manage saved rules; `decision list` and `remove <n>` manage decisions |
 | `tagteam setup [--agent a,b] [--dry-run]` | Register the repo, wire every agent found on this machine (or the ones named) and add login profiles for Claude Code and Codex |
 | `tagteam delegate --task <id> "<brief>"` | Hand one task to Codex (ChatGPT login or OpenAI key) in its own worktree and branch, then report files changed, rule hits, scope and your tests. `delegate status <id>` shows the result |
 | `tagteam install <agent>` | Per-repo wiring: `claude`, `gemini`, `antigravity`, `codex`, `opencode`, `cursor`, `cline`, `aider` |
 | `tagteam share [on\|off]` | Team mode: write handoffs to `.tagteam/handoff.json` for teammates |
 | `tagteam report [--base ref]` | Pull request summary: the shared handoff, what changed since it, protected paths touched |
-| `tagteam mcp` | MCP server: `get_context`, `save_handoff`, `add_decision`, `add_constraint`, `update_memory`, `list_handoffs`, `delegate_task`, `delegate_status` |
+| `tagteam mcp` | MCP server: `get_context`, `save_handoff`, `add_decision`, `add_constraint`, `update_memory`, `list_handoffs`, `get_history`, `delegate_task`, `delegate_status`, `continue_in` |
 
 In Claude Code, `/handoff` saves a handoff written by the agent itself, and the `tagteam` skill tells the agent when to use tagteam on its own: check drift at session start, record rules and decisions as they come up, save a handoff before it stops, and run `tagteam status` before committing. `tagteam run` installs both at user level (`~/.claude/commands/handoff.md`, `~/.claude/skills/tagteam/SKILL.md`) and never overwrites files of your own with the same name. The skill is plain [templates/skill/SKILL.md](templates/skill/SKILL.md), so any agent that reads Agent Skills can use it.
 

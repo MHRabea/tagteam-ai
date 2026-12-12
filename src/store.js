@@ -171,6 +171,17 @@ export function dedupeConstraints(root) {
 }
 
 export const readDecisions = (root) => readJson(file(root, 'decisions.json'), []);
+// Delete decision number n (as `tagteam decision list` numbers them, from 1). Returns the removed decision.
+export function removeDecision(root, n) {
+  return withLock(root, () => {
+    const list = readDecisions(root);
+    if (!Number.isInteger(n) || n < 1 || n > list.length) throw new Error(`No decision ${n}. See the numbers with: tagteam decision list`);
+    const [gone] = list.splice(n - 1, 1);
+    writeJson(file(root, 'decisions.json'), list);
+    return gone;
+  });
+}
+
 export function addDecision(root, d) {
   return withLock(root, () => {
     const list = readDecisions(root);
