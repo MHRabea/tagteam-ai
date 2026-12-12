@@ -60,7 +60,9 @@ function liveTranscript(prev) {
 // list, so without a reminder the earlier agent's unfinished checks and known issues would silently disappear.
 export function droppedItems(prev, h) {
   if (!prev || !h || prev.id === h.id) return [];
-  const has = (xs, x) => (xs ?? []).some((y) => y.trim().toLowerCase() === x.trim().toLowerCase());
+  // Agents reword: "Hosted CI" is still listed as "Hosted CI for PRs #74-#76".
+  const norm = (x) => x.toLowerCase().replace(/\s+/g, ' ').trim();
+  const has = (xs, x) => (xs ?? []).some((y) => norm(y) === norm(x) || (norm(x).length >= 4 && norm(y).includes(norm(x))));
   const done = [...(h.completed ?? []), ...(h.evidence ?? []).map((e) => e.check)];
   const checks = (xs) => (xs ?? []).map((c) => c.check);
   return [
@@ -340,7 +342,9 @@ export function handoffReceipt(root, handoff) {
   return `${handoff.id} | ${handoffTime(handoff)} | ${root} | ${handoff.task_id ?? '(unnamed)'} | ${title}`;
 }
 
-export function contextPack(root, { maxChars = HOOK_MAX_CHARS, taskId = process.env.TAGTEAM_TASK, handoff } = {}) {
+// sessionStart (ms): when the asking session began. A handoff saved since then (a hook checkpoint mid-turn, or the
+// agent's own save) holds that session's own transcript, so "the last session" is the one before it.
+export function contextPack(root, { maxChars = HOOK_MAX_CHARS, taskId = process.env.TAGTEAM_TASK, handoff, sessionStart } = {}) {
   let h = handoff ?? store.latestHandoff(root, taskId);
   if (h && !store.historyOn(root)) h = Object.fromEntries(Object.entries(h).filter(([k]) => !CONVERSATION.includes(k)));
   if (handoff) taskId = handoff.task_id;
@@ -351,8 +355,10 @@ export function contextPack(root, { maxChars = HOOK_MAX_CHARS, taskId = process.
   const drift = h ? computeDrift(root, h, now) : [];
   const guard = checkGuardrails(constraints, touchedFiles(root, h, now));
   const gaps = handoffGaps(h);
-  const last = transcriptOf(h);
-  const stopped = last ? stoppedAt(last, sessionTranscripts(root, taskId).filter((f) => f !== last)) : '';
+  let last = transcriptOf(h);
+  const others = sessionTranscripts(root, taskId).filter((f) => f !== last);
+  if (last && sessionStart && Date.parse(h.created_at) >= sessionStart) last = others.shift() ?? null;
+  const stopped = last ? stoppedAt(last, others.filter((f) => f !== last)) : '';
 
   const build = (compact) => {
     const out = [];

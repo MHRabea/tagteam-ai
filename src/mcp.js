@@ -19,6 +19,8 @@ import path from 'node:path';
 const CLI = fileURLToPath(new URL('./cli.js', import.meta.url));
 
 const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+// The agent starts this server when its session starts.
+const SESSION_START = Date.now() - process.uptime() * 1000;
 
 const text = (t) => ({ content: [{ type: 'text', text: t }] });
 
@@ -50,7 +52,7 @@ export async function startMcp(cwd) {
       description: 'Current task, constraints, decisions, project memory and drift warnings. Provide a task ID to select that task for this MCP session.',
       inputSchema: { task_id: taskInput },
     },
-    repo(async ({ task_id }) => text(contextPack(root, { maxChars: Infinity, taskId: selectTask(task_id) }) || 'No saved context yet for this repo.')),
+    repo(async ({ task_id }) => text(contextPack(root, { maxChars: Infinity, taskId: selectTask(task_id), sessionStart: SESSION_START }) || 'No saved context yet for this repo.')),
   );
 
   server.registerTool(
@@ -80,7 +82,7 @@ export async function startMcp(cwd) {
       const taskId = selectTask(task_id);
       const prev = store.latestHandoff(root, taskId);
       // Codex without trusted hooks tells tagteam nothing about its transcript, so look for this session's.
-      const transcript_path = /codex/i.test(clientName() ?? '') ? findCodexTranscript(Date.now() - process.uptime() * 1000 - 60_000, { root }) ?? undefined : undefined;
+      const transcript_path = /codex/i.test(clientName() ?? '') ? findCodexTranscript(SESSION_START - 60_000, { root }) ?? undefined : undefined;
       const h = capture(root, { source: 'agent', reason: 'manual', agent: agent || clientName(), taskId, fields: HandoffInput.parse(fields), transcript_path });
       const dropped = droppedItems(prev, h);
       let saved = `Saved handoff ${h.id} at ${h.git.branch ?? 'no branch'}@${h.git.head?.slice(0, 7) ?? 'none'}.`;

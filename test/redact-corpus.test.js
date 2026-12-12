@@ -56,6 +56,9 @@ const SAFE = [
   'If the session token expires, call refresh() again.',
   'curl -s https://example.com/health',
   'git commit -m "Rename the token field"',
+  'Add a per-token rate limit to the read API',
+  'permissions: id-token: write, contents: read',
+  'Set id-token: "write" in the release workflow',
 ];
 
 for (const [label, text, secret] of LEAKS) {

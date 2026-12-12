@@ -5,7 +5,7 @@ import path from 'node:path';
 import { gitRoot } from './git.js';
 
 // Harness-injected text (slash-command wrappers, reminders, Codex environment context).
-const WRAPPER = /^<(command-|local-command|system-reminder|user-prompt-submit-hook|bash-|environment_context|user_instructions|turn_aborted)/;
+const WRAPPER = /^<(command-|local-command|system-reminder|user-prompt-submit-hook|bash-|environment_context|user_instructions|turn_aborted|task-notification)/;
 
 const partsText = (c) =>
   typeof c === 'string'

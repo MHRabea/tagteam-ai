@@ -367,3 +367,24 @@ test('switch saves the place: keeps the agent handoff and its transcript, and fi
   assert.equal(saveBeforeSwitch(root).transcript_path, rollout);
   assert.match(contextPack(root), /Ship the parser/);
 });
+
+test('get_context mid-session: a checkpoint of the asking session is not shown as the last session', () => {
+  const before = jsonl([user('Add the export endpoint'), assistant({ type: 'text', text: 'The export endpoint is done.' })]);
+  capture(root, { reason: 'session_end', agent: 'claude-code', session_id: 's1', transcript_path: before });
+  const sessionStart = Date.now();
+  const mine = jsonl([user('Check the handoff against the code'), assistant(use('1', 'Bash', { command: 'git status -sb' }))]);
+  capture(root, { reason: 'checkpoint', agent: 'claude-code', session_id: 's2', transcript_path: mine });
+
+  const pack = contextPack(root, { maxChars: Infinity, sessionStart });
+  assert.match(pack, /The user last asked:\*\* Add the export endpoint/);
+  assert.doesNotMatch(pack, /Check the handoff against the code|cut off during/);
+  // Without a session start (the SessionStart hook, the CLI), the latest transcript is the last session, as before.
+  assert.match(contextPack(root, { maxChars: Infinity }), /cut off during:\*\* Bash: git status -sb/);
+});
+
+test('reworded checks and issues are not reported as dropped', () => {
+  const prev = { id: '1', pending_checks: [{ check: 'Hosted CI' }], known_issues: ['Redis tests skipped'] };
+  const h = { id: '2', pending_checks: [{ check: 'Hosted  CI for PRs #74-#76' }], known_issues: ['redis tests skipped: no QEV_TEST_REDIS_URL'] };
+  assert.deepEqual(droppedItems(prev, h), []);
+  assert.deepEqual(droppedItems({ id: '1', pending_checks: [{ check: 'CI' }] }, { id: '2', pending_checks: [{ check: 'Hosted CI' }] }), ['unfinished check: CI'], 'too short to match inside other text');
+});

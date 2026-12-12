@@ -36,6 +36,7 @@ test('reads last user messages and skips tool results and wrappers', () => {
     { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', content: 'x' }] } },
     { type: 'user', message: { role: 'user', content: '<command-name>/clear</command-name>' } },
     { type: 'user', isMeta: true, message: { role: 'user', content: 'meta' } },
+    { type: 'user', message: { role: 'user', content: '<task-notification> <task-id>bg3lolwxy</task-id> done</task-notification>' } },
     { type: 'user', message: { role: 'user', content: [{ type: 'text', text: 'second' }] } },
   ];
   fs.writeFileSync(f, lines.map((l) => JSON.stringify(l)).join('\n') + '\nnot json\n');

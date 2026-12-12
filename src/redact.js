@@ -1,6 +1,9 @@
 // Strip secrets before anything reaches disk. Patterns favour false positives over leaks.
 const R = '[REDACTED]';
 
+// Words a setting takes that are never a secret: "id-token: write" (GitHub Actions permissions), "password: null".
+const PLAIN = '(?:write|read|none|true|false|null|undefined|required|optional|inherit)';
+
 const PATTERNS = [
   [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, R],
   // Provider keys by prefix (see test/redact-corpus.test.js for a sample of each).
@@ -28,17 +31,17 @@ const PATTERNS = [
   [/\bshp(?:at|ca|pa|ss)_[a-fA-F0-9]{30,}/g, R], // Shopify
   [/\b\d{8,10}:AA[\w-]{30,}/g, R], // Telegram bot
   // Commands: --password x, --api-key "x", curl -u user:password.
-  [/(--?[\w-]*(?:password|passwd|secret|token|api[_-]?key)[ \t]+)(?:"[^"]*"|'[^']*'|(?!-)[^\s"']+)/gi, `$1${R}`],
+  [/(?<![\w-])(--?[\w-]*(?:password|passwd|secret|token|api[_-]?key)[ \t]+)(?:"[^"]*"|'[^']*'|(?!-)[^\s"']+)/gi, `$1${R}`],
   [/(\bcurl\b[^\n]*?\s(?:-u|--user)[ \t]+["']?[^\s:"']+:)[^\s"']+/g, `$1${R}`],
   // The same names with a quoted value that has spaces, or inside a string ("{\"password\":\"x\"}").
   [
-    /\b([A-Z0-9_-]*(?:SECRET|TOKEN|PASSWORD|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|ACCOUNT[_-]?KEY|CLIENT[_-]?SECRET)[A-Z0-9_-]*\\*["']?\s*[=:]\s*)(\\*["'])((?:(?!\2)[^\r\n]){1,500})\2/gi,
+    new RegExp(String.raw`\b([A-Z0-9_-]*(?:SECRET|TOKEN|PASSWORD|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|ACCOUNT[_-]?KEY|CLIENT[_-]?SECRET)[A-Z0-9_-]*\\*["']?\s*[=:]\s*)(\\*["'])(?!${PLAIN}\2)((?:(?!\2)[^\r\n]){1,500})\2`, 'gi'),
     `$1$2${R}$2`,
   ],
   // name = value, name: value, "name": "value" (env files, YAML, JSON, JS objects, HTTP headers).
   // A value stops at whitespace, a quote or ";" (connection strings).
   [
-    /\b([A-Z0-9_-]*(?:SECRET|TOKEN|PASSWORD|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|ACCOUNT[_-]?KEY|CLIENT[_-]?SECRET)[A-Z0-9_-]*)(["']?\s*[=:]\s*)(["']?)[^\s"';]+\3/gi,
+    new RegExp(String.raw`\b([A-Z0-9_-]*(?:SECRET|TOKEN|PASSWORD|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|ACCOUNT[_-]?KEY|CLIENT[_-]?SECRET)[A-Z0-9_-]*)(["']?\s*[=:]\s*)(["']?)(?!${PLAIN}\3(?![^\s,;})\]]))[^\s"';]+\3`, 'gi'),
     `$1$2$3${R}$3`,
   ],
 ];

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.4 (2026-12-12)
+
+- **Redaction no longer hides ordinary words.** "per-token rate limit" was saved as "per-token [REDACTED] limit", and
+  "id-token: write" lost the permission it named. A flag like `--token` must now start a word, and plain setting
+  words (write, read, none, true, false, null and a few more) are kept. Real values are still hidden.
+- **`get_context` in the middle of a session shows the previous session.** An automatic save during the current
+  session made "Where the last session stopped" describe the current one, as if it had been cut off.
+- **Background-task notifications are no longer listed as the user's messages.**
+- **Reworded checks are not reported as dropped.** After `save_handoff`, a check listed again in longer words
+  ("Hosted CI" as "Hosted CI for PRs #74-#76") no longer triggers the "also listed these" reminder.
+
 ## 0.8.3 (2026-12-12)
 
 - **A Claude Code delegate can save its handoff again.** When tagteam is installed as the Claude Code plugin, its tools
