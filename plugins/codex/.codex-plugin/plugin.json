@@ -23,6 +23,8 @@
     "shortDescription": "Hand work to Claude Code and back",
     "longDescription": "Move a coding session from ChatGPT (Codex) to Claude Code without explaining it again, or hand Claude Code one task in its own git branch while you keep working. Handoffs are checked against git. Runs locally on your own logins. Needs the tagteam CLI: npm install -g tagteam-ai",
     "developerName": "Mahmoud Rabea",
+    "composerIcon": "./assets/icon.svg",
+    "logo": "./assets/icon.svg",
     "category": "Developer Tools",
     "capabilities": [
       "Interactive",
