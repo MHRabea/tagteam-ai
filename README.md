@@ -29,6 +29,10 @@ Restart your agent in the repo. In Codex, review and trust the tagteam hooks fro
 
 See the [complete Windows user guide](docs/user-guide.md) for setup, terminal recovery, and switching between Claude Code and Codex in the terminal or desktop apps.
 
+After saving a handoff, run **`tt app codex`** or **`tt app claude`** in the checkout. Add `--task fix-retries` for a named task or `--dry-run` to preview. This requests a new local project draft with the exact saved handoff ID. Check the folder and model in the app, then send. The app controls the model and account.
+
+Run `tt destination codex desktop` or `tt destination claude desktop` to prefer that app for MCP handoffs in this checkout. Run `tt destination` to see both preferences. Use `terminal` to reset either one. An explicit `continue_in` request such as `{"to":"codex","destination":"desktop"}` overrides the preference. Other profiles and `tt run` still use a terminal.
+
 1. Sign in to each agent you want to use. For Codex CLI, run `codex login` and finish the browser sign-in. For the desktop app, sign in there and open your project.
 2. In a terminal in your Git checkout, run `tagteam setup` once. It wires every agent it finds and adds a `claude`
    and a `codex` profile on your own logins (no keys), so there is nothing else to configure.
@@ -252,7 +256,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: MHRabea/tagteam-ai@v0.9.1
+      - uses: MHRabea/tagteam-ai@v0.9.2
 ```
 
 The same rule your AI agent was told about at session start is the one your CI checks, so an agent (or a person) can't quietly change a file you protected.
@@ -280,7 +284,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: MHRabea/tagteam-ai@v0.9.1
+      - uses: MHRabea/tagteam-ai@v0.9.2
         with:
           comment: true
 ```

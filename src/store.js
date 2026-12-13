@@ -125,6 +125,10 @@ export function readSharedHandoff(root) {
 const settingsFile = (root) => file(root, 'settings.json');
 export const readSettings = (root) => readJson(settingsFile(root), {});
 export const writeSettings = (root, patch) => writeJson(settingsFile(root), { ...readSettings(root), ...patch });
+export function handoffDestination(root, to) {
+  if (to !== 'codex' && to !== 'claude') return 'terminal';
+  return readSettings(root)[to + 'Destination'] === 'desktop' ? 'desktop' : 'terminal';
+}
 
 // `tt history off`: nothing of what was said in a session is saved or handed to the next agent in this repo.
 export const historyOn = (root) => readSettings(root).history !== false;

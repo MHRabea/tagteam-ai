@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.2 (2026-12-13)
+
+- Open a local continuation draft in Codex or Claude Code with `tt app codex` or `tt app claude`. The draft names the exact saved handoff and asks the agent to verify the checkout before continuing. Check the folder and model before sending.
+- Set a per-checkout preference with `tt destination codex desktop` or `tt destination claude desktop`. Explicit MCP destinations override preferences. Terminal profiles remain the default.
+
 ## 0.9.1 (2026-12-13)
 
 - **A long session's conversation no longer leaks into another repo.** The check from 0.8.2 read only the first

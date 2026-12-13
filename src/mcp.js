@@ -186,11 +186,17 @@ export async function startMcp(cwd) {
   server.registerTool(
     'continue_in',
     {
-      description: 'Move this work to another agent: open it in a new terminal window, on the latest handoff of this repo, for the user to carry on there. Call save_handoff first. Use it only when the user asked to continue in that agent.',
-      inputSchema: { to: z.string().describe('tagteam profile to open, e.g. codex (ChatGPT), claude, or a second account such as claude2 or codex2') },
+      description: 'Only when asked to move work, call save_handoff first. Set destination for explicit desktop app or terminal requests. Omit it to use the checkout preference. For desktop, relay the folder and model check and fallback prompt to the user.',
+      inputSchema: { to: z.string().describe('Desktop: codex or claude. Terminal: tagteam profile name.'),
+        destination: z.enum(['terminal', 'desktop']).optional() },
     },
-    repo(async ({ to }) => {
+    repo(async ({ to, destination }) => {
       if (process.env.TAGTEAM_DELEGATED) return text('Not opened: this session is a delegate. Finish the task here.');
+      if ((destination ?? store.handoffDestination(root, to)) === 'desktop') {
+        const { openDesktop } = await import('./desktop.js');
+        try { return text(await openDesktop(to, root, selectedTask)); }
+        catch (e) { return text(`Not opened: ${e.message}`); }
+      }
       const p = Object.hasOwn(readConfig().profiles, to) ? readConfig().profiles[to] : null;
       if (!p || p.agent === 'none') return text(`Not opened: no agent profile named "${to}". There are: ${Object.entries(readConfig().profiles).filter(([, x]) => x.agent !== 'none').map(([n]) => n).join(', ') || 'none'}. The user can add one with: tagteam profile add ${to}`);
       const [h] = store.listSessionHandoffs(root, selectedTask, 1);

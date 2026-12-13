@@ -57,6 +57,8 @@ Usage:
                                         claude, codex, cursor, gemini, antigravity, opencode, cline, aider
   tagteam capture [--json] [--agent n]  Save a handoff (--json: read handoff fields from stdin)
   tagteam resume                        Print the context pack (task, constraints, drift)
+  tt app <codex|claude> [--task <id>] [--dry-run]  Prepare a local desktop continuation
+  tt destination [codex|claude] [desktop|terminal]  Show or set this checkout's MCP defaults
   tagteam status [--json]               Drift, guardrail and completeness report (exit 2 on drift or guardrail hits)
   tagteam check [--base <ref>]          CI/pre-push: files changed since <ref> (default origin/HEAD) vs constraints (exit 2 on hits)
   tagteam share [on|off]                Team mode: write the latest handoff to .tagteam/handoff.json (commit it).
@@ -239,6 +241,22 @@ async function main() {
   }
 
   switch (cmd ?? 'run') {
+    case 'destination': {
+      const root = requireRoot();
+      const [to, value] = args;
+      if (args.length > 2 || (args.length && !['codex', 'claude'].includes(to)) ||
+          (args.length === 2 && !['desktop', 'terminal'].includes(value))) {
+        throw new Error('Usage: tt destination [codex|claude] [desktop|terminal]');
+      }
+      if (value) store.withLock(root, () => store.writeSettings(root, { [to + 'Destination']: value }));
+      for (const name of to ? [to] : ['codex', 'claude']) console.log(`${name}: ${store.handoffDestination(root, name)}`);
+      return;
+    }
+    case 'app': {
+      if (args.length !== 1) throw new Error('Usage: tt app <codex|claude> [--task <id>] [--dry-run]');
+      const { openDesktop } = await import('./desktop.js');
+      return console.log(await openDesktop(args[0], requireRoot(), process.env.TAGTEAM_TASK, opt['dry-run']));
+    }
     case 'auth': {
       const { auth } = await import('./accounts.js');
       if ((await auth(args, { configDir: opt['config-dir'], again: opt.again })).length) process.exitCode = 1;

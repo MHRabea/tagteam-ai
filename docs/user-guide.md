@@ -190,7 +190,18 @@ Run one of these in an ordinary terminal. Set `$project` and `$task` in the new 
 | **Claude Code in the Claude desktop app** | Sign in, open a local Claude Code session for the same checkout, and use the desktop steps below. |
 | **Codex in the ChatGPT desktop app** | Sign in, open the same local project in Codex, and use the desktop steps below. |
 
-For either **desktop app**:
+For a desktop draft, run one of these after saving:
+
+```powershell
+tt app codex --repo $project --task $task
+tt app claude --repo $project --task $task
+```
+
+For future requests like “hand this to Codex”, set `tt destination codex desktop --repo $project`. Claude has its own preference, `tt destination claude desktop --repo $project`. Check both with `tt destination --repo $project`. These settings apply locally to MCP handoffs. An explicit terminal or desktop request takes priority.
+
+Check that Codex is working locally in the right project or Claude is in **Code** with the correct folder. Pick your model in the app if it shows Custom. Send the draft to start. The link contains the local path and restore instructions, so keep it private. If the app ignores the link, open the project manually and paste the printed prompt.
+
+To continue manually without a draft:
 
 1. If tagteam MCP is connected, ask the agent to call `get_context` with the task ID `fix-retries`. Otherwise, run the command below in PowerShell and paste its output into the new desktop thread.
 
