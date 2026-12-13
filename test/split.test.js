@@ -33,6 +33,8 @@ beforeEach(() => {
   process.env.PATH = `${fakeBin()}${path.delimiter}${process.env.PATH}`;
   process.env.FAKE_DELEGATE_LOG = path.join(tmp('tagteam-slog-'), 'runs.jsonl');
   process.env.FAKE_TAGTEAM_CLI = CLI;
+  // CI runners have no git identity; the merge commit needs one.
+  Object.assign(process.env, { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' });
   delete process.env.TAGTEAM_TASK;
   root = makeRepo();
   write(root, 'src/calc.js', 'module.exports = {};\n');

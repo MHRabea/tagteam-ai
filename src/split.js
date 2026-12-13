@@ -184,9 +184,11 @@ export function mergeSplit(root, name, { log = console.log } = {}) {
     try {
       git(root, 'merge', '--no-ff', '-m', `tagteam split ${s.name}: ${p.title}`, r.branch);
       merged.push(`${i + 1}. ${p.title} (${r.branch})`);
-    } catch {
+    } catch (e) {
+      const conflict = tryGit(root, 'diff', '--name-only', '--diff-filter=U');
       tryGit(root, 'merge', '--abort');
-      skipped.push(`${i + 1}. ${p.title}: conflicts with what was merged before it; merge ${r.branch} by hand`);
+      const why = conflict ? 'conflicts with what was merged before it' : `git refused the merge: ${String(e.stderr || e.message).trim().split('\n').at(-1)}`;
+      skipped.push(`${i + 1}. ${p.title}: ${why}; merge ${r.branch} by hand`);
       break;
     }
   }
