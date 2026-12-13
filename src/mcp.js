@@ -86,6 +86,7 @@ export async function startMcp(cwd) {
       const h = capture(root, { source: 'agent', reason: 'manual', agent: agent || clientName(), taskId, fields: HandoffInput.parse(fields), transcript_path });
       const dropped = droppedItems(prev, h);
       let saved = `Saved handoff ${h.id} at ${h.git.branch ?? 'no branch'}@${h.git.head?.slice(0, 7) ?? 'none'}.`;
+      if (h.queued) saved += ` ${store.QUEUED}`;
       const gaps = handoffGaps(h);
       // Tell the agent right away, while it still has the context to fill the gaps.
       if (dropped.length) saved += `\nThe handoff before this one also listed these. Save again with any that are still open:\n${dropped.map((d) => `- ${d}`).join('\n')}`;

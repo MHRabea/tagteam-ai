@@ -119,6 +119,24 @@ export function buildHandoff({ source, reason, agent, session_id, fields, git, r
 export function capture(root, { source = 'auto', reason = 'manual', agent, session_id, fields, recent_user_messages, recent_assistant_message, submittedPrompt, transcript_path, taskId = process.env.TAGTEAM_TASK } = {}) {
   const copy = source !== 'auto' || HANDOVER.has(reason) ? snapshot(root) : null;
   const git = gitState(root); // outside the lock: git can take a while on big repos
+  try {
+    return captureLocked();
+  } catch (e) {
+    if (!store.homeBlocked(e)) throw e;
+    // tagteam's data folder is not writable here (a sandbox): queue the handoff in the repo for the next run.
+    let prev = null;
+    try {
+      prev = store.latestHandoff(root, taskId);
+    } catch {}
+    const clean = redactDeep(buildHandoff({ source, reason, agent, session_id, fields, git, recent_user_messages, recent_assistant_message, transcript_path, prev }));
+    if (taskId !== undefined) clean.task_id = taskId;
+    if (copy) clean.snapshot = copy;
+    return store.queueHandoff(root, clean, {
+      decisions: redactDeep(fields?.decisions ?? []),
+      constraints: redactDeep(fields?.constraints ?? []),
+    });
+  }
+  function captureLocked() {
   return store.withLock(root, () => {
     const prev = store.latestHandoff(root, taskId);
     transcript_path ??= liveTranscript(prev);
@@ -156,6 +174,7 @@ export function capture(root, { source = 'auto', reason = 'manual', agent, sessi
     for (const c of fields?.constraints ?? []) store.addConstraint(root, redactDeep(c));
     return saved;
   });
+  }
 }
 
 const short = (sha) => (sha ? sha.slice(0, 7) : 'none');

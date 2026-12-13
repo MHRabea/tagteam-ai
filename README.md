@@ -29,7 +29,7 @@ Restart your agent in the repo. In Codex, review and trust the tagteam hooks fro
 
 See the [complete Windows user guide](docs/user-guide.md) for setup, terminal recovery, and switching between Claude Code and Codex in the terminal or desktop apps.
 
-After saving a handoff, run **`tt app codex`** or **`tt app claude`** in the checkout. Add `--task fix-retries` for a named task or `--dry-run` to preview. This requests a new local project draft with the exact saved handoff ID. Check the folder and model in the app, then send. The app controls the model and account.
+After saving a handoff, run **`tt app codex`** or **`tt app claude`** in the checkout. Add `--task fix-retries` for a named task or `--dry-run` to preview. This requests a new local project draft with the exact saved handoff ID. Check the folder and model in the app, then send. The app controls the model and account. The draft also asks the agent to save a handoff before it stops: Codex in Work mode runs the conversation on ChatGPT's servers, so tagteam's hooks do not fire there and that handoff has no conversation record. Work mode also lets the agent write only inside the project, so tagteam queues the save in `.tagteam/inbox` (ignored by git) and moves it into place the next time tagteam runs outside that sandbox.
 
 Run `tt destination codex desktop` or `tt destination claude desktop` to prefer that app for MCP handoffs in this checkout. Run `tt destination` to see both preferences. Use `terminal` to reset either one. An explicit `continue_in` request such as `{"to":"codex","destination":"desktop"}` overrides the preference. Other profiles and `tt run` still use a terminal.
 
@@ -256,7 +256,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: MHRabea/tagteam-ai@v0.9.2
+      - uses: MHRabea/tagteam-ai@v0.9.3
 ```
 
 The same rule your AI agent was told about at session start is the one your CI checks, so an agent (or a person) can't quietly change a file you protected.
@@ -284,7 +284,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: MHRabea/tagteam-ai@v0.9.2
+      - uses: MHRabea/tagteam-ai@v0.9.3
         with:
           comment: true
 ```

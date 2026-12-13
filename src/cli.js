@@ -199,7 +199,13 @@ function describeRule(c) {
   return `${where} · ${c.enforce === 'warn' ? 'warns on' : 'BLOCKS agent edits to'}: ${c.paths.join(', ')}`;
 }
 
-const register = (root) => store.ensureProject(root, redact(remoteUrl(root)));
+const register = (root) => {
+  try {
+    return store.ensureProject(root, redact(remoteUrl(root)));
+  } catch (e) {
+    if (!store.homeBlocked(e)) throw e; // a sandbox: capture queues the handoff in the repo instead
+  }
+};
 
 function sessionLimit() {
   if (opt.limit === undefined) return opt.all ? Infinity : 4;
@@ -429,9 +435,9 @@ async function main() {
         submittedPrompt,
         transcript_path: hook.transcript_path,
       });
-      if (!opt.auto) console.log(`Saved handoff ${h.id}`);
+      if (!opt.auto) console.log(h.queued ? `Saved handoff ${h.id}. ${store.QUEUED}` : `Saved handoff ${h.id}`);
       // The first prompt after compaction: the summary is in the transcript now, so say what it left out.
-      const pending = opt.reason === 'prompt' && store.takeCompaction(root, hook.session_id);
+      const pending = opt.reason === 'prompt' && !h.queued && store.takeCompaction(root, hook.session_id);
       if (pending) {
         const note = laterCheck({ file: pending, handoff: h, constraints: store.allConstraints(root) });
         if (note === null) store.markCompaction(root, hook.session_id, pending); // still not written: try the next prompt

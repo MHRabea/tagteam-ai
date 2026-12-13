@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.9.3 (2026-12-13)
+
+- **Desktop drafts ask the agent to save its own handoff.** In Codex Work mode the conversation runs on ChatGPT's
+  servers with a local executor for commands, so tagteam's hooks never fire and no transcript is written locally. A
+  live test finished the task but left no handoff. The `tt app codex|claude` draft now ends by asking the agent to
+  call `save_handoff`, or pipe JSON to `tagteam capture --json`, before it stops.
+- **Saves from a sandbox that blocks tagteam's data folder are queued in the repo.** Work mode lets the agent write only
+  inside the project, so the save failed with EPERM and the agent put the handoff in a folder tagteam never reads. Now
+  the save goes to `.tagteam/inbox`, which has its own `.gitignore`, and the next tagteam run that can write moves it
+  into place, decisions and constraints included.
+
 ## 0.9.2 (2026-12-13)
 
 - Open a local continuation draft in Codex or Claude Code with `tt app codex` or `tt app claude`. The draft names the exact saved handoff and asks the agent to verify the checkout before continuing. Check the folder and model before sending.

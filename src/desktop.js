@@ -12,6 +12,9 @@ export function desktopDraft(to, root, handoff) {
     `Run tagteam restore ${handoff.id}${task ? ' --task ' + task : ''} here. Stop if this exact handoff is unavailable.`,
     task && `Use task_id "${task}" for tagteam MCP calls and --task ${task} for saves.`,
     'Check drift and constraints, then carry out the next authorized action and verify it. If blocked, ask for the specific missing input. Do not just acknowledge the handoff.',
+    // Codex Work mode runs the conversation on ChatGPT's servers: no tagteam hook fires and no local transcript is
+    // written, so the agent has to save the handoff itself.
+    `Before you stop, save a handoff: use the tagteam MCP tool save_handoff if you have it, otherwise pipe JSON with completed, next_action, tests and pending_checks to tagteam capture --json --agent ${to === 'codex' ? 'codex' : 'claude-code'}${task ? ' --task ' + task : ''}.`,
   ].filter(Boolean).join(' ');
   const folder = encodeURIComponent(root);
   const draft = encodeURIComponent(prompt);

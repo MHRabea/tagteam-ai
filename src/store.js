@@ -269,7 +269,69 @@ export function saveHandoff(root, h) {
   return out;
 }
 
-export const localHandoff = (root) => migrate(readJson(file(root, 'latest.json'), null));
+// --- Inbox -------------------------------------------------------------------
+// Some sandboxes (Codex Work mode in the ChatGPT desktop app) let an agent write only inside the project. A save that
+// cannot reach tagteam's data folder goes to .tagteam/inbox in the repo instead, and the next tagteam run that can
+// write moves it into place. The inbox has its own .gitignore, so git never lists it.
+export const QUEUED = "tagteam's data folder is not writable here (likely a sandbox), so it is queued in .tagteam/inbox in this repo. git ignores that folder, and tagteam moves the handoff into place the next time it runs outside the sandbox. Do not save it anywhere else.";
+export const inboxDir = (root) => path.join(root, '.tagteam', 'inbox');
+export const homeBlocked = (e) => ['EPERM', 'EACCES', 'EROFS'].includes(e?.code) &&
+  (!e.path || path.resolve(e.path).startsWith(path.resolve(home())));
+
+export function queueHandoff(root, h, extra = {}) {
+  const dir = inboxDir(root);
+  fs.mkdirSync(dir, { recursive: true });
+  const ignore = path.join(dir, '.gitignore');
+  if (!fs.existsSync(ignore)) fs.writeFileSync(ignore, '*\n');
+  const f = path.join(dir, `${h.id}.json`);
+  const tmp = `${f}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify({ handoff: h, ...extra }, null, 2) + '\n');
+  fs.renameSync(tmp, f);
+  return { ...h, queued: true };
+}
+
+// Move queued handoffs into tagteam's data folder. Returns how many moved; leaves them queued if it still can't write.
+let importing = false;
+export function importInbox(root) {
+  const dir = inboxDir(root);
+  if (importing || !fs.existsSync(dir)) return 0;
+  importing = true;
+  let moved = 0;
+  try {
+    const names = fs.readdirSync(dir).filter((n) => /^[\w-]+\.json$/.test(n)).sort();
+    for (const n of names) {
+      const f = path.join(dir, n);
+      const q = readJson(f, null);
+      const h = q?.handoff;
+      if (!h || typeof h.id !== 'string' || !/^[\w-]+$/.test(h.id) || typeof h.created_at !== 'string') {
+        fs.renameSync(f, `${f}.invalid`);
+        continue;
+      }
+      ensureProject(root, q.remote ?? null);
+      withLock(root, () => {
+        const { queued, ...clean } = migrate(h);
+        saveHandoff(root, clean);
+        const date = clean.created_at.slice(0, 10);
+        for (const d of q.decisions ?? []) addDecision(root, { date, ...d });
+        for (const c of q.constraints ?? []) addConstraint(root, c);
+      });
+      fs.rmSync(f, { force: true });
+      moved++;
+    }
+    if (!fs.readdirSync(dir).some((n) => n !== '.gitignore')) {
+      fs.rmSync(dir, { recursive: true, force: true });
+      const parent = path.dirname(dir);
+      if (!fs.readdirSync(parent).length) fs.rmdirSync(parent);
+    }
+  } catch (e) {
+    if (!homeBlocked(e)) throw e;
+  } finally {
+    importing = false;
+  }
+  return moved;
+}
+
+export const localHandoff = (root) => (importInbox(root), migrate(readJson(file(root, 'latest.json'), null)));
 
 export function validateTaskId(id) {
   if (typeof id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(id)) {
@@ -292,6 +354,7 @@ export function sessionTask(root, sessionId) {
 // The newest of this machine's latest handoff and the repo's shared one (a teammate's, after a pull).
 export function latestHandoff(root, taskId = process.env.TAGTEAM_TASK) {
   if (taskId !== undefined) validateTaskId(taskId);
+  importInbox(root);
   let local;
   if (taskId === undefined) local = localHandoff(root);
   else {
@@ -318,6 +381,7 @@ export function readHandoff(root, id) {
 
 // Newest first. Ids are ISO timestamps, so name order is time order.
 export function listHandoffs(root) {
+  importInbox(root);
   let names;
   try {
     names = fs.readdirSync(file(root, 'handoffs'));

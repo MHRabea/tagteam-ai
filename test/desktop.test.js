@@ -53,6 +53,14 @@ for (const [to, target, pathKey, promptKey] of [
   });
 }
 
+test('the draft asks the agent to save its own handoff (Codex Work mode runs no tagteam hook)', () => {
+  const codex = desktopDraft('codex', folder, h).prompt;
+  assert.match(codex, /save_handoff/);
+  assert.ok(codex.includes('tagteam capture --json --agent codex --task billing'));
+  assert.ok(desktopDraft('claude', folder, h).prompt.includes('tagteam capture --json --agent claude-code --task billing'));
+  assert.ok(desktopDraft('codex', folder, { ...h, task_id: undefined }).prompt.endsWith('--agent codex.'));
+});
+
 test('desktop refuses unsupported profiles, missing handoffs and unsafe IDs', () => {
   assert.throws(() => desktopDraft('codex2', folder, h), /Choose/);
   assert.throws(() => desktopDraft('claude', folder), /No local/);
