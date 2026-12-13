@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import readline from 'node:readline/promises';
-import { buildProfile, isLogin, readConfig, saveProfile } from './profiles.js';
+import { buildProfile, isLogin, readConfig, saveProfile, writeConfig } from './profiles.js';
 import { cleanEnv, nativeLogin, resolveCommand } from './launcher.js';
 import { capture } from './handoff.js';
 import { transcriptOf } from './history.js';
@@ -23,7 +23,7 @@ const installed = (agent) => {
   }
 };
 
-async function confirm(question) {
+export async function confirm(question) {
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
   const a = (await rl.question(`${question} [y/N] `)).trim();
   rl.close();
@@ -64,6 +64,9 @@ export async function showAccounts(names, { info = accountInfo, log = console.lo
     return [];
   }
   const rows = await Promise.all(list.map(async (n) => ({ n, p: profiles[n], ...(await info(profiles[n]).catch(() => ({ signedIn: false, missing: true }))) })));
+  try {
+    (await import('./readiness.js')).writeAccountStatus(rows); // for the setup check at session start
+  } catch {}
   log(`\n${'ACCOUNT'.padEnd(14)} ${'SERVICE'.padEnd(17)} ${'PLAN'.padEnd(8)} STATUS`);
   for (const r of rows) {
     const status = r.signedIn ? 'signed in' : r.missing ? `${r.p.agent} is not installed` : `signed out, run: tt auth ${r.n}`;
@@ -107,6 +110,8 @@ export async function auth(names, { configDir, again = false, interactive = Bool
 
   // "tt auth plans" only looks.
   if (['plans', 'status', 'list'].includes(names[0])) return showAccounts(null, { info, log });
+  // "tt auth check": refresh the cached sign-in status quietly (started in the background at session start).
+  if (names[0] === 'check') return showAccounts(null, { info, log: () => {} });
 
   let targets = [...new Set(names.map((n) => accountName(n)))];
   // "tt auth claude" means all of your Claude Code accounts, "tt auth chatgpt" all of your ChatGPT ones.
@@ -184,4 +189,17 @@ export function saveBeforeSwitch(root) {
   const unchanged = prev && prev.git?.diff_hash === gitState(root).diff_hash && prev.git?.head === gitState(root).head;
   if (unchanged && transcript === transcriptOf(prev)) return prev;
   return capture(root, { source: 'auto', reason: 'switch', transcript_path: transcript ?? undefined });
+}
+
+// Asked once, in tagteam setup: when one AI stops on a usage limit, start the other one by itself? Saved as
+// autoSwitch in profiles.json. It only ever crosses to the other AI: never to a second login of the same one.
+export async function askAutoSwitch({ interactive = Boolean(process.stdin.isTTY), ask = confirm, log = console.log } = {}) {
+  const cfg = readConfig();
+  if (!interactive || cfg.autoSwitch !== undefined) return cfg.autoSwitch;
+  const logins = Object.values(cfg.profiles).filter(isLogin);
+  if (!['claude', 'codex'].every((agent) => logins.some((p) => p.agent === agent))) return undefined;
+  const yes = await ask('When Claude Code or Codex stops on a usage limit, start the other one on the same task by itself?');
+  writeConfig({ ...readConfig(), autoSwitch: yes });
+  log(yes ? '✓ Auto-switch on. Turn it off with: tt auto-switch off' : 'Auto-switch off. tagteam will ask each time. Turn it on with: tt auto-switch on');
+  return yes;
 }

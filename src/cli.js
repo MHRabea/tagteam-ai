@@ -58,7 +58,11 @@ Usage:
   tagteam capture [--json] [--agent n]  Save a handoff (--json: read handoff fields from stdin)
   tagteam resume                        Print the context pack (task, constraints, drift)
   tt app <codex|claude> [--task <id>] [--dry-run]  Prepare a local desktop continuation
-  tt destination [codex|claude] [desktop|terminal]  Show or set this checkout's MCP defaults
+  tt split <name> "<task>" [--test cmd] [--setup cmd] [--dry-run] [--yes]
+                                        Split one task between Claude Code and Codex, in parallel, each on its own branch
+  tt split status|merge <name>         See the pieces, or merge the ones that passed
+  tt auto-switch [on|off]              Start the other AI by itself when one stops on a usage limit
+  tt destination [codex|claude] [desktop|terminal|auto]  Show or set where "hand this to" opens (auto by default)
   tagteam status [--json]               Drift, guardrail and completeness report (exit 2 on drift or guardrail hits)
   tagteam check [--base <ref>]          CI/pre-push: files changed since <ref> (default origin/HEAD) vs constraints (exit 2 on hits)
   tagteam share [on|off]                Team mode: write the latest handoff to .tagteam/handoff.json (commit it).
@@ -141,6 +145,7 @@ try {
       test: { type: 'string' },
       setup: { type: 'string' },
       minutes: { type: 'string' },
+      plan: { type: 'string' },
     },
   });
 } catch (e) {
@@ -251,11 +256,14 @@ async function main() {
       const root = requireRoot();
       const [to, value] = args;
       if (args.length > 2 || (args.length && !['codex', 'claude'].includes(to)) ||
-          (args.length === 2 && !['desktop', 'terminal'].includes(value))) {
-        throw new Error('Usage: tt destination [codex|claude] [desktop|terminal]');
+          (args.length === 2 && !['desktop', 'terminal', 'auto'].includes(value))) {
+        throw new Error('Usage: tt destination [codex|claude] [desktop|terminal|auto]');
       }
-      if (value) store.withLock(root, () => store.writeSettings(root, { [to + 'Destination']: value }));
-      for (const name of to ? [to] : ['codex', 'claude']) console.log(`${name}: ${store.handoffDestination(root, name)}`);
+      if (value) store.withLock(root, () => store.writeSettings(root, { [to + 'Destination']: value === 'auto' ? undefined : value }));
+      for (const name of to ? [to] : ['codex', 'claude']) {
+        const set = store.readSettings(root)[name + 'Destination'];
+        console.log(`${name}: ${set ?? `auto (desktop app from a desktop session, else terminal; now ${store.handoffDestination(root, name)})`}`);
+      }
       return;
     }
     case 'app': {
@@ -263,6 +271,15 @@ async function main() {
       const { openDesktop } = await import('./desktop.js');
       return console.log(await openDesktop(args[0], requireRoot(), process.env.TAGTEAM_TASK, opt['dry-run']));
     }
+    case 'auto-switch': {
+      const { readConfig: read, writeConfig } = await import('./profiles.js');
+      if (args[0] && !['on', 'off'].includes(args[0])) throw new Error('Usage: tt auto-switch [on|off]');
+      if (args[0]) writeConfig({ ...read(), autoSwitch: args[0] === 'on' });
+      return console.log(read().autoSwitch
+        ? 'Auto-switch on: when Claude Code or Codex stops on a usage limit, tagteam starts the other one. Never a second login of the same one.'
+        : 'Auto-switch off: tagteam asks what to continue with.');
+    }
+
     case 'auth': {
       const { auth } = await import('./accounts.js');
       if ((await auth(args, { configDir: opt['config-dir'], again: opt.again })).length) process.exitCode = 1;
@@ -374,6 +391,7 @@ async function main() {
       const { lines, installed } = setup(root, { agents, dryRun: opt['dry-run'] });
       console.log([`Repo: ${root}`, ...lines].join('\n'));
       if (installed.length) console.log('\nRestart your agents in this repo. Check everything with: tagteam doctor');
+      if (!opt['dry-run']) await (await import('./accounts.js')).askAutoSwitch();
       return;
     }
 
@@ -436,6 +454,23 @@ async function main() {
         transcript_path: hook.transcript_path,
       });
       if (!opt.auto) console.log(h.queued ? `Saved handoff ${h.id}. ${store.QUEUED}` : `Saved handoff ${h.id}`);
+      // A session in a desktop app that stopped on a usage limit: with auto-switch on, open the other AI's desktop app
+      // on this handoff, once per session. Never another login of the same AI.
+      if (opt.auto && !h.queued && ['checkpoint', 'session_end'].includes(opt.reason) && hook.transcript_path && hook.session_id &&
+          !process.env.TAGTEAM_DELEGATED) {
+        const { hostApp, limitSwitchTo } = await import('./host.js');
+        const host = hostApp();
+        if (host && readConfig().autoSwitch) {
+          const { detectLimit } = await import('./transcript.js');
+          const to = limitSwitchTo(host, readConfig(), Boolean(detectLimit(hook.transcript_path)));
+          if (to && store.firstForSession(root, 'limit-switch', hook.session_id)) {
+            try {
+              const { openDesktop } = await import('./desktop.js');
+              await openDesktop(to, root, process.env.TAGTEAM_TASK ?? attachedTask);
+            } catch {}
+          }
+        }
+      }
       // The first prompt after compaction: the summary is in the transcript now, so say what it left out.
       const pending = opt.reason === 'prompt' && !h.queued && store.takeCompaction(root, hook.session_id);
       if (pending) {
@@ -458,7 +493,21 @@ async function main() {
       // Claude Code writes the compaction summary to the transcript only after this hook, so it is checked on the
       // next prompt; Codex encrypts its summary, so there is nothing to check later.
       const compacted = hook.source === 'compact' ? { transcript: hook.transcript_path, later: !opt.agent && Boolean(hook.session_id) } : undefined;
-      const pack = contextPack(root, { taskId: process.env.TAGTEAM_TASK ?? store.sessionTask(root, hook.session_id), compacted });
+      let pack = contextPack(root, { taskId: process.env.TAGTEAM_TASK ?? store.sessionTask(root, hook.session_id), compacted });
+      // At the start of a session, say what would make a handoff fail later (signed-out account, untrusted Codex hooks).
+      if (opt.hook && hook.source !== 'compact' && !process.env.TAGTEAM_DELEGATED) {
+        try {
+          const { setupNotes, accountStatus } = await import('./readiness.js');
+          const status = accountStatus();
+          const { profiles } = readConfig();
+          if (status.stale && process.env.TAGTEAM_ACCOUNT_CHECK !== 'off' && Object.values(profiles).some(isLogin)) {
+            const { spawnBackground } = await import('./background.js');
+            spawnBackground([fileURLToPath(import.meta.url), 'auth', 'check'], { stdio: 'ignore' });
+          }
+          const notes = setupNotes(root, { status });
+          if (notes) pack = pack ? `${pack}\n${notes}` : notes;
+        } catch {}
+      }
       if (compacted?.checkLater) store.markCompaction(root, hook.session_id, compacted.file);
       // Gemini CLI and Antigravity read hook output as JSON only; plain text would be ignored.
       const wrapped = opt.hook && pack ? sessionContext(opt.agent, pack) : null;
@@ -602,6 +651,48 @@ async function main() {
       });
       console.log(`\n${renderDelegation(r)}`);
       if (!r.ok) process.exitCode = 2;
+      return;
+    }
+
+    case 'split': {
+      const root = requireRoot();
+      register(root);
+      const sp = await import('./split.js');
+      if (args[0] === 'status' || args[0] === 'merge') {
+        if (args.length !== 2) throw new Error(`Usage: tt split ${args[0]} <name>`);
+        if (args[0] === 'status') return console.log(sp.splitStatus(root, args[1]));
+        const { skipped, tests } = sp.mergeSplit(root, args[1]);
+        if (skipped.length || tests === 'fail') process.exitCode = 2;
+        return;
+      }
+      const [name, ...words] = args;
+      const task = words.join(' ').trim();
+      if (!name || (!task && !opt.plan)) throw new Error('Usage: tt split <name> "<task>" [--plan plan.json] [--test "npm test"] [--setup "npm ci"] [--minutes n] [--dry-run] [--yes]');
+      store.validateTaskId(name);
+      const agents = sp.splitAgents();
+      let planner = null;
+      let plan;
+      if (opt.plan) plan = sp.planFromFile(opt.plan);
+      else {
+        planner = opt.to ?? agents[0];
+        console.log(`… tagteam: asking ${planner} to split the task (read-only)`);
+        ({ plan } = await sp.askPlanner(root, task, { planner }));
+      }
+      const pieces = sp.assign(sp.checkPlan(plan), agents);
+      console.log(`\nPlan:\n${sp.renderPlan(pieces)}\n`);
+      if (opt['dry-run']) return console.log(`Dry run: nothing started. Save the plan, edit it, then run: tt split ${name} --plan <file>`);
+      if (!opt.yes) {
+        if (!process.stdin.isTTY) throw new Error('Add --yes to start the pieces (no terminal to ask in).');
+        const { confirm } = await import('./accounts.js');
+        if (!(await confirm('Start these pieces now, each on its own branch?'))) return console.log('Not started.');
+      }
+      const minutes = opt.minutes === undefined ? undefined : Number(opt.minutes);
+      if (minutes !== undefined && !(minutes > 0)) throw new Error('--minutes must be a positive number.');
+      const { results } = await sp.runSplit(root, name, task || plan.task || name, pieces, { test: opt.test, setup: opt.setup, timeoutMin: minutes, planner });
+      console.log(`\n${sp.splitStatus(root, name)}`);
+      const ok = results.filter((r) => r.ok).length;
+      console.log(`\n${ok} of ${results.length} pieces passed. Review them, then: tt split merge ${name}`);
+      if (ok < results.length) process.exitCode = 2;
       return;
     }
 

@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.9.4 (2026-12-13)
+
+- **"Hand this to Codex" (or Claude) picks the app by itself.** With no `tt destination` preference, a handoff from a
+  session in a desktop app opens the other desktop app, and one from a terminal opens a terminal. `tt destination ...
+  auto` goes back to this after setting a preference.
+- **A setup check at the start of each session.** The agent hears up front when an account is signed out or Codex
+  hasn't trusted this repo's tagteam hooks, with the command that fixes it, instead of the handoff failing later.
+  Sign-in status is cached and refreshed in the background, so the session start stays fast.
+- **`tagteam setup` asks once about auto-switch**, and `tt auto-switch on|off` changes it. It only ever starts the other
+  AI, never a second login of the same one.
+- **Desktop auto-switch.** When a session in the Claude desktop app stops on a usage limit and auto-switch is on,
+  tagteam opens the Codex desktop app on the handoff, once per session. You check the draft and press Send.
+- **`tt split`: one task, both AIs at once.** A planner agent (read-only) splits the task into pieces that change
+  different files. Each piece goes to Claude Code or Codex in turn, in its own worktree and branch, limited to its own
+  files, with your test command run by tagteam. `tt split merge <name>` merges the pieces that passed and stops at the
+  first conflict. Pieces never go to two logins of the same AI.
+
 ## 0.9.3 (2026-12-13)
 
 - **Desktop drafts ask the agent to save its own handoff.** In Codex Work mode the conversation runs on ChatGPT's

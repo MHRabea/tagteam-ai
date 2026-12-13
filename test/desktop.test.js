@@ -18,6 +18,7 @@ test('MCP desktop can reach handoff lookup without a profile, default still requ
   git(cwd, 'init', '-q');
   const client = new Client({ name: 'desktop-test', version: '1' });
   const env = { ...process.env, TAGTEAM_HOME: tmp('empty-desktop-') };
+  for (const k of ['CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_DESKTOP_APP_VERSION', 'CODEX_INTERNAL_ORIGINATOR_OVERRIDE']) delete env[k];
   const preference = (...args) => execFileSync(process.execPath, [cli, 'destination', ...args], { env, cwd, encoding: 'utf8' });
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [cli, 'mcp'], cwd,
     env }));
@@ -26,7 +27,7 @@ test('MCP desktop can reach handoff lookup without a profile, default still requ
     assert.match(await request({ to: 'claude', destination: 'desktop' }), /No local handoff/);
     assert.match(await request({ to: 'claude' }), /no agent profile/);
     assert.match(preference('claude', 'desktop'), /claude: desktop/);
-    assert.match(preference(), /codex: terminal\s+claude: desktop/);
+    assert.match(preference(), /codex: auto \(.*now terminal\)\s+claude: desktop/);
     assert.match(await request({ to: 'claude' }), /No local handoff/);
     assert.match(await request({ to: 'claude', destination: 'terminal' }), /no agent profile/);
     assert.match(await request({ to: 'claude2' }), /no agent profile/);
@@ -36,6 +37,48 @@ test('MCP desktop can reach handoff lookup without a profile, default still requ
     await client.close();
   }
 });
+test('without a preference, a desktop session hands off to the desktop app and a terminal to a terminal', async () => {
+  const { hostApp } = await import('../src/host.js');
+  const store = await import('../src/store.js');
+  assert.equal(hostApp({ CLAUDE_CODE_ENTRYPOINT: 'claude-desktop' }), 'claude');
+  assert.equal(hostApp({ CODEX_INTERNAL_ORIGINATOR_OVERRIDE: 'Codex Desktop' }), 'codex');
+  assert.equal(hostApp({ CLAUDE_CODE_ENTRYPOINT: 'cli' }), null);
+  const prev = process.env.TAGTEAM_HOME;
+  process.env.TAGTEAM_HOME = tmp('dest-home-');
+  try {
+    const root = tmp('dest-repo-');
+    assert.equal(store.handoffDestination(root, 'codex', 'claude'), 'desktop');
+    assert.equal(store.handoffDestination(root, 'codex', null), 'terminal');
+    assert.equal(store.handoffDestination(root, 'codex2', 'claude'), 'terminal', 'named profiles are terminal profiles');
+    store.writeSettings(root, { codexDestination: 'terminal' });
+    assert.equal(store.handoffDestination(root, 'codex', 'claude'), 'terminal', 'a saved preference wins');
+  } finally {
+    if (prev === undefined) delete process.env.TAGTEAM_HOME;
+    else process.env.TAGTEAM_HOME = prev;
+  }
+});
+
+test('a desktop session that stopped on a usage limit opens the other AI once, only with auto-switch on', async () => {
+  const { limitSwitchTo } = await import('../src/host.js');
+  const store = await import('../src/store.js');
+  assert.equal(limitSwitchTo('claude', { autoSwitch: true }, true), 'codex');
+  assert.equal(limitSwitchTo('codex', { autoSwitch: true }, true), 'claude');
+  assert.equal(limitSwitchTo('claude', { autoSwitch: false }, true), null);
+  assert.equal(limitSwitchTo('claude', { autoSwitch: true }, false), null);
+  assert.equal(limitSwitchTo(null, { autoSwitch: true }, true), null, 'a terminal session uses tt run instead');
+  const prev = process.env.TAGTEAM_HOME;
+  process.env.TAGTEAM_HOME = tmp('once-home-');
+  try {
+    const root = tmp('once-repo-');
+    assert.equal(store.firstForSession(root, 'limit-switch', 's1'), true);
+    assert.equal(store.firstForSession(root, 'limit-switch', 's1'), false);
+    assert.equal(store.firstForSession(root, 'limit-switch', 's2'), true);
+  } finally {
+    if (prev === undefined) delete process.env.TAGTEAM_HOME;
+    else process.env.TAGTEAM_HOME = prev;
+  }
+});
+
 for (const [to, target, pathKey, promptKey] of [
   ['codex', 'codex://threads/new', 'path', 'prompt'],
   ['claude', 'claude://code/new', 'folder', 'q'],
@@ -98,4 +141,12 @@ test('a pending desktop draft restores its original named handoff after another 
   const restored = run(command[1].split(' '));
   assert.match(restored, /Implement modulo/);
   assert.doesNotMatch(restored, /Implement division/);
+});
+
+test('an agent tagteam launches in a terminal does not look like it runs in a desktop app', async () => {
+  const { cleanEnv } = await import('../src/launcher.js');
+  const { hostApp } = await import('../src/host.js');
+  const env = cleanEnv({ CLAUDE_CODE_ENTRYPOINT: 'claude-desktop', CODEX_INTERNAL_ORIGINATOR_OVERRIDE: 'Codex Desktop', PATH: 'x' }, { agent: 'codex' });
+  assert.equal(hostApp(env), null);
+  assert.equal(env.PATH, 'x');
 });

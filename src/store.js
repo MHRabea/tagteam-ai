@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import { mergeRule, compareRule, dedupeRules } from './rules.js';
+import { hostApp } from './host.js';
 
 // Handoff file format. Bump it when a field changes meaning, and add a step to migrate().
 export const SCHEMA = 1;
@@ -125,9 +126,13 @@ export function readSharedHandoff(root) {
 const settingsFile = (root) => file(root, 'settings.json');
 export const readSettings = (root) => readJson(settingsFile(root), {});
 export const writeSettings = (root, patch) => writeJson(settingsFile(root), { ...readSettings(root), ...patch });
-export function handoffDestination(root, to) {
+// The checkout preference (tt destination) wins. Without one, follow how the user works now: from a session in a desktop
+// app, open the other desktop app; from a terminal, a terminal.
+export function handoffDestination(root, to, host = hostApp()) {
   if (to !== 'codex' && to !== 'claude') return 'terminal';
-  return readSettings(root)[to + 'Destination'] === 'desktop' ? 'desktop' : 'terminal';
+  const pref = readSettings(root)[to + 'Destination'];
+  if (pref === 'desktop' || pref === 'terminal') return pref;
+  return host ? 'desktop' : 'terminal';
 }
 
 // `tt history off`: nothing of what was said in a session is saved or handed to the next agent in this repo.
@@ -402,6 +407,18 @@ export function listSessionHandoffs(root, taskId, limit = Infinity) {
     if (matches.length === limit) break;
   }
   return matches;
+}
+
+// True the first time it is asked for this kind and session, false after: for things done once per session.
+const onceFile = (root) => file(root, 'once.json');
+export function firstForSession(root, kind, sessionId, now = Date.now()) {
+  return withLock(root, () => {
+    const all = Object.fromEntries(Object.entries(readJson(onceFile(root), {})).filter(([, at]) => now - Date.parse(at) < COMPACTION_TTL_MS));
+    const key = `${kind}:${sessionId}`;
+    if (all[key]) return false;
+    writeJson(onceFile(root), { ...all, [key]: new Date(now).toISOString() });
+    return true;
+  });
 }
 
 // Sessions whose compaction summary is still to be checked: { session_id: { transcript, at } }. An entry older than a

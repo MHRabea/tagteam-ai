@@ -14,9 +14,14 @@ if (!process.env.FAKE_DELEGATE_LOG) process.exit(0); // `node --test` may load f
 const cwd = process.cwd();
 const env = {};
 for (const k of ['TAGTEAM_ROOT', 'TAGTEAM_TASK', 'TAGTEAM_PROVIDER_KEY', 'TAGTEAM_DELEGATED']) if (process.env[k] !== undefined) env[k] = process.env[k];
-fs.appendFileSync(process.env.FAKE_DELEGATE_LOG, JSON.stringify({ args: process.argv.slice(2), cwd, env, input: fs.readFileSync(0, 'utf8') }) + '\n');
+const stdin = fs.readFileSync(0, 'utf8');
+fs.appendFileSync(process.env.FAKE_DELEGATE_LOG, JSON.stringify({ args: process.argv.slice(2), cwd, env, input: stdin }) + '\n');
 
-for (const [rel, content] of Object.entries(JSON.parse(process.env.FAKE_DELEGATE_WRITES || '{}'))) {
+// FAKE_DELEGATE_WRITES_BY_BRIEF: { "marker": { "rel/path": "content" } }, used when the brief contains the marker.
+const input = stdin;
+let writes = JSON.parse(process.env.FAKE_DELEGATE_WRITES || '{}');
+for (const [marker, files] of Object.entries(JSON.parse(process.env.FAKE_DELEGATE_WRITES_BY_BRIEF || '{}'))) if (input.includes(marker)) writes = files;
+for (const [rel, content] of Object.entries(writes)) {
   fs.mkdirSync(path.dirname(path.join(cwd, rel)), { recursive: true });
   fs.writeFileSync(path.join(cwd, rel), content);
 }

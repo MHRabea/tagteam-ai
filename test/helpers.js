@@ -9,6 +9,10 @@ export const tmp = (prefix) => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 process.env.TAGTEAM_HOME = tmp('tagteam-home-');
 // The /handoff command and the skill are installed under the Claude config dir: never the real ~/.claude in tests.
 process.env.CLAUDE_CONFIG_DIR = tmp('tagteam-claude-');
+// Tests run as if in a terminal, even when started from a desktop app's session, and never ask the real agents
+// whether an account is signed in (the background check at session start).
+for (const k of ['CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_DESKTOP_APP_VERSION', 'CODEX_INTERNAL_ORIGINATOR_OVERRIDE']) delete process.env[k];
+process.env.TAGTEAM_ACCOUNT_CHECK = 'off';
 // CI runners on macOS/Linux have no unlocked keyring; tests that need one stub it (see production.test.js).
 if (process.platform !== 'win32') process.env.TAGTEAM_KEY_STORE ??= 'plain';
 

@@ -52,10 +52,10 @@ export function instruction(brief, allowedPaths = []) {
 }
 
 // The brief the delegate starts from, saved as the first handoff of its own worktree.
-export function briefFields(brief, allowedPaths = []) {
+export function briefFields(brief, allowedPaths = [], title) {
   const text = brief.trim();
   return {
-    task: { title: text.split('\n')[0].slice(0, 120), goal: text, acceptance: [] },
+    task: { title: (title?.trim() || text.split('\n')[0]).slice(0, 120), goal: text, acceptance: [] },
     completed: [],
     in_progress: [],
     next_action: instruction(text, allowedPaths),
@@ -186,7 +186,7 @@ export function preflight(root, { brief, taskId, to, test, setup, timeoutMin } =
   return { taskId, settings, p, key, timeoutMs, base: now.head, branch, wt };
 }
 
-export async function delegate(root, { brief, taskId, to, allowedPaths = [], test, setup, timeoutMin, log = console.log } = {}) {
+export async function delegate(root, { brief, title, taskId, to, allowedPaths = [], test, setup, timeoutMin, log = console.log } = {}) {
   const { settings, p, key, timeoutMs, base, branch, wt: wtPath, ...pf } = preflight(root, { brief, taskId, to, test, setup, timeoutMin });
   taskId = pf.taskId;
 
@@ -202,7 +202,7 @@ export async function delegate(root, { brief, taskId, to, allowedPaths = [], tes
   store.ensureProject(wt);
   for (const c of store.readConstraints(root)) store.addConstraint(wt, c);
   for (const d of store.readDecisions(root)) store.addDecision(wt, d);
-  const fields = briefFields(brief, allowedPaths);
+  const fields = briefFields(brief, allowedPaths, title);
   const started = Date.now();
   const logFile = path.join(store.projectDir(root), 'delegations', `${taskId}.log`);
   // Before the delegate has run: take the worktree and branch away again.

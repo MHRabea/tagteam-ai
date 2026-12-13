@@ -23,6 +23,57 @@ For saved work, run `tt session list` and `tt session select 1` from your projec
 
 Restart your agent in the repo. In Codex, review and trust the tagteam hooks from `/hooks` in the CLI or **Settings → Hooks** in the desktop app. Add a rule with `tagteam constraint "Don't change the payment gateway" --paths "src/payments/**"`.
 
+## The simple guide
+
+Think of tagteam as a notebook your AI agents share. Before one stops, it writes down where it is. The next one reads
+the notebook and carries on.
+
+### Step 1: set up once
+
+1. Open a terminal in your project folder.
+2. Type `npm i -g tagteam-ai` and press Enter.
+3. Type `tagteam setup` and press Enter. tagteam finds Claude Code and Codex on your computer. If you have both, it asks
+   once: "When one stops on a usage limit, start the other one by itself?" Type `y` for yes.
+4. Sign in to every account you have, all at once, so tagteam can switch for you later. Type the line for you:
+
+| You have | Type |
+|---|---|
+| One Claude Code account and one ChatGPT (Codex) account | `tt auth` |
+| Two Claude Code accounts | `tt auth claude` |
+| Two ChatGPT (Codex) accounts | `tt auth chatgpt` |
+
+   A browser opens for each account. Check that it shows the right account, then sign in. You do this only once.
+   Type `tt auth plans` to see that every account says `signed in`.
+
+5. Want buttons instead of commands? Add the plugins:
+   - In Claude Code: `claude plugin marketplace add MHRabea/tagteam-ai`, then `claude plugin install tagteam@tagteam`
+   - In Codex: `codex plugin marketplace add MHRabea/tagteam-ai`, then `codex plugin add tagteam@tagteam`
+
+### Step 2: pick what is happening right now
+
+| What is happening | With the plugin, say this to your agent | In the terminal, type this |
+|---|---|---|
+| **Starting new work** | Just start working. tagteam loads the notebook by itself. | `tt run claude` or `tt run codex` |
+| **In the middle, and you want the other AI** | In Claude Code: `/tagteam:chatgpt`. In Codex: `hand this to Claude Code`. | `tt switch chatgpt` or `tt switch claude` |
+| **The chat got long and was compacted** | Nothing. tagteam reminds the agent of your rules and unfinished checks. | Nothing |
+| **The agent stopped (limit, crash, closed window)** | Open the other AI and say `continue from the tagteam handoff`. | `tt switch chatgpt` or `tt switch claude` |
+| **You want the other AI to do one small job** | `/tagteam:delegate <the job>` | `tt delegate --task <short-name> "<the job>"` |
+| **A big job, and you want both AIs on it at once** | `split this between Claude and Codex` | `tt split <short-name> "<the job>"`, then `tt split merge <short-name>` |
+| **Coming back tomorrow** | Say `continue from the tagteam handoff`. | `tt session list`, then `tt session select 1` |
+
+With two accounts of the same AI, use `tt switch claude2` or `tt switch codex2` to move to the second one. tagteam
+never does that by itself: it's your choice, and only for an account that's really yours to use (for example, work and
+personal). Using extra accounts to get past a usage limit can break the provider's terms.
+
+### Step 3: before you stop
+
+Say `save a tagteam handoff` (or `/handoff` in Claude Code). If you forget, tagteam saves your place anyway.
+
+If something isn't ready (an account signed out, or Codex hasn't trusted tagteam's hooks yet), the agent tells you
+at the start of the session, with the command that fixes it.
+
+More detail: [step-by-step quick start](docs/quick-start.md) (also `tt guide`).
+
 ## First handoff
 
 **New here, or have two accounts?** Follow the [step-by-step quick start](docs/quick-start.md), or run `tt guide`.
@@ -256,7 +307,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: MHRabea/tagteam-ai@v0.9.3
+      - uses: MHRabea/tagteam-ai@v0.9.4
 ```
 
 The same rule your AI agent was told about at session start is the one your CI checks, so an agent (or a person) can't quietly change a file you protected.
@@ -284,7 +335,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: MHRabea/tagteam-ai@v0.9.3
+      - uses: MHRabea/tagteam-ai@v0.9.4
         with:
           comment: true
 ```
@@ -402,7 +453,9 @@ tagteam profile add other  --agent custom --command "my-agent --prompt-file {con
 | `tagteam resume` | Print the context pack |
 | `tagteam log` / `tagteam show [id]` | Handoff history |
 | `tagteam constraint` / `tagteam decision` | Add a rule (`--shared`: for the whole team, in the repo) or record a decision. `constraint list`, `edit <n>` and `remove <n>` manage saved rules; `decision list` and `remove <n>` manage decisions |
-| `tagteam setup [--agent a,b] [--dry-run]` | Register the repo, wire every agent found on this machine (or the ones named) and add login profiles for Claude Code and Codex |
+| `tagteam setup [--agent a,b] [--dry-run]` | Register the repo, wire every agent found on this machine (or the ones named) and add login profiles for Claude Code and Codex. Asks once whether to switch to the other AI by itself on a usage limit |
+| `tt split <name> "<task>" [--test cmd] [--dry-run] [--yes]` | Split one task between Claude Code and Codex: a planner splits it into pieces that change different files, each runs on its own branch at the same time, and `tt split merge <name>` merges the ones that passed |
+| `tt auto-switch [on\|off]` | When one AI stops on a usage limit, start the other one (terminal: `tt run`; desktop: opens the other app). Never a second login of the same AI |
 | `tagteam delegate --task <id> "<brief>"` | Hand one task to Codex (ChatGPT login or OpenAI key) in its own worktree and branch, then report files changed, rule hits, scope and your tests. `delegate status <id>` shows the result |
 | `tagteam install <agent>` | Per-repo wiring: `claude`, `gemini`, `antigravity`, `codex`, `opencode`, `cursor`, `cline`, `aider` |
 | `tagteam share [on\|off]` | Team mode: write handoffs to `.tagteam/handoff.json` for teammates |

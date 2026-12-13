@@ -113,7 +113,8 @@ function dropAccount(env) {
 export function cleanEnv(base, p) {
   const out = {};
   for (const [k, v] of Object.entries(base)) {
-    if (/^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_AGENT_SDK_)/.test(k)) continue;
+    // Also how the parent was started (Claude or Codex desktop app): the agent launched here runs in a terminal.
+    if (/^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_AGENT_SDK_)/.test(k) || k === 'CODEX_INTERNAL_ORIGINATOR_OVERRIDE') continue;
     if (p.keyEnv && /^ANTHROPIC_/.test(k)) continue;
     // A key in the environment would win over the account's own login, and bill the wrong one.
     if (p.configDir && /^(ANTHROPIC_(API_KEY|AUTH_TOKEN|BASE_URL)|OPENAI_(API_KEY|BASE_URL))$/.test(k)) continue;

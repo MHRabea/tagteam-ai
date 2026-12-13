@@ -41,7 +41,7 @@ If `save_handoff` answers with "Gaps the next agent will hit", fill in the ones 
 
 When the user asks to hand part of the work to another agent (ChatGPT/Codex, or Claude Code), or agrees when you offer, call `delegate_task` with `to` (`codex` or `claude`), a self-contained `brief`, a short `task_id` and, when the task should stay in one area, `allowed_paths`. It runs on its own branch in its own worktree, so keep working. Call `delegate_status` for the result, tell the user what it reports (files changed, rule hits, out-of-scope files, test result), and review the branch's diff before suggesting a merge. Never merge it without the user's go-ahead. Good tasks to hand off are independent and checkable: tests for a module, a self-contained refactor, a second implementation to compare.
 
-To move the whole session instead, call `save_handoff` and then `continue_in`: it opens the other agent on that handoff. Stop editing afterwards.
+To move the whole session instead, call `save_handoff` and then `continue_in`: it opens the other agent on that handoff. Stop editing afterwards. "Hand this to Codex", "hand this to ChatGPT", "continue in Codex" and "hand this to Claude" all mean this: use `to: "codex"` or `to: "claude"` and omit `destination`, so tagteam opens the desktop app when this session runs in one and a terminal otherwise.
 For a desktop app request, pass `destination: "desktop"` and `to: "codex"` or `to: "claude"`. Relay the project and model check and fallback prompt.
 For a terminal request, pass `destination: "terminal"`. Omit destination when unspecified to use the checkout preference.
 
