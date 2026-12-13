@@ -18,12 +18,17 @@ function readOnly(dir) {
     execFileSync('icacls', [dir, '/deny', `${who}:(OI)(CI)(WD,AD)`], { stdio: 'ignore' });
     undo = () => execFileSync('icacls', [dir, '/remove:d', who], { stdio: 'ignore' });
   } else {
-    fs.chmodSync(dir, 0o500);
-    undo = () => fs.chmodSync(dir, 0o700);
+    // POSIX permissions are not inherited: lock every folder, deepest last so the walk can still read them.
+    const dirs = [dir, ...fs.readdirSync(dir, { recursive: true }).map((n) => path.join(dir, String(n)))
+      .filter((f) => fs.statSync(f).isDirectory())];
+    for (const d of [...dirs].reverse()) fs.chmodSync(d, 0o500);
+    undo = () => dirs.forEach((d) => fs.chmodSync(d, 0o700));
   }
+  const deepest = process.platform === 'win32' ? dir
+    : [dir, ...fs.readdirSync(dir, { recursive: true }).map((n) => path.join(dir, String(n)))].filter((f) => fs.statSync(f).isDirectory()).at(-1);
   try {
-    fs.writeFileSync(path.join(dir, 'probe'), '');
-    fs.rmSync(path.join(dir, 'probe'));
+    fs.writeFileSync(path.join(deepest, 'probe'), '');
+    fs.rmSync(path.join(deepest, 'probe'));
     undo();
     return null;
   } catch {
