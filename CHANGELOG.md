@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.1 (2026-12-13)
+
+- **A long session's conversation no longer leaks into another repo.** The check from 0.8.2 read only the first
+  256 KB of a transcript to find the folder the session started in. Claude Code can write hundreds of KB of metadata
+  first, and when the folder was not found the conversation was saved anyway. tagteam now reads on (up to 16 MB), and
+  if it still cannot tell, it saves git state only.
+- **Codex's reviewer runs are not taken for the session.** Codex starts a "guardian" sub-agent to review risky
+  commands; tagteam no longer attaches that transcript to a Codex handoff.
+
 ## 0.9.0 (2026-12-13)
 
 - **After compaction, the agent is told what its summary left out.** Claude Code writes the compaction summary just

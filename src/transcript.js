@@ -51,33 +51,45 @@ export function readTranscript(file) {
   return out;
 }
 
-// The folder a session started in: Claude Code writes cwd on its entries, Codex in session_meta.
-// null when the transcript doesn't say (other agents, old files).
-export function sessionStartCwd(file) {
-  let text;
+// The folder a session started in: Claude Code writes cwd on its entries, Codex in session_meta. Claude Code can put
+// hundreds of KB of metadata lines (title, mode, tools) before the first entry with a cwd, so read on in chunks.
+// { cwd, known }: known is false when the file was too big to find one; cwd null and known true: it has none.
+const START_SCAN_BYTES = 16 * 1024 * 1024;
+export function sessionStart(file) {
+  let fd;
   try {
-    const fd = fs.openSync(file, 'r');
-    try {
-      const buf = Buffer.alloc(256 * 1024);
-      text = buf.toString('utf8', 0, fs.readSync(fd, buf, 0, buf.length, 0));
-    } finally {
-      fs.closeSync(fd);
-    }
+    fd = fs.openSync(file, 'r');
   } catch {
-    return null;
+    return { cwd: null, known: true };
   }
-  for (const line of text.split('\n')) {
-    let e;
-    try {
-      e = JSON.parse(line);
-    } catch {
-      continue;
+  try {
+    const buf = Buffer.alloc(1024 * 1024);
+    let pos = 0;
+    let rest = '';
+    while (pos < START_SCAN_BYTES) {
+      const n = fs.readSync(fd, buf, 0, buf.length, pos);
+      if (!n) return { cwd: null, known: true };
+      pos += n;
+      const lines = (rest + buf.toString('utf8', 0, n)).split('\n');
+      rest = lines.pop();
+      for (const line of lines) {
+        if (!line.includes('"cwd"')) continue;
+        let e;
+        try {
+          e = JSON.parse(line);
+        } catch {
+          continue;
+        }
+        const cwd = e?.type === 'session_meta' ? e.payload?.cwd : e?.cwd;
+        if (typeof cwd === 'string' && cwd) return { cwd: cwd.replace(/^\\\\\?\\/, ''), known: true };
+      }
     }
-    const cwd = e?.type === 'session_meta' ? e.payload?.cwd : e?.cwd;
-    if (typeof cwd === 'string' && cwd) return cwd.replace(/^\\\\\?\\/, '');
+    return { cwd: null, known: false };
+  } finally {
+    fs.closeSync(fd);
   }
-  return null;
 }
+export const sessionStartCwd = (file) => sessionStart(file).cwd;
 
 const samePath = (p) => {
   const s = path.resolve(p);
@@ -87,8 +99,10 @@ const samePath = (p) => {
 // Whether a session's conversation may be saved for this repo: only if the session started inside it.
 // A session that started elsewhere and only ran commands here (its hooks then fire with this cwd)
 // must not leave its conversation about another project in this one.
+// A transcript that names no folder at all (other agents, old files) is allowed; one too big to tell is not.
 export function transcriptBelongs(file, root) {
-  const cwd = sessionStartCwd(file);
+  const { cwd, known } = sessionStart(file);
+  if (!known) return false;
   if (!cwd || !path.isAbsolute(cwd)) return true;
   const c = samePath(cwd);
   const r = samePath(root);
@@ -129,6 +143,18 @@ export function attachedMessages(file, sessionId, root) {
 }
 
 // The repo folder a Codex rollout ran in; its first line (session_meta) says so.
+// Codex starts sub-agents (the guardian that reviews risky commands) with session_meta source { subagent }.
+function codexSubagent(file) {
+  const fd = fs.openSync(file, 'r');
+  try {
+    const buf = Buffer.alloc(64 * 1024);
+    const head = buf.toString('utf8', 0, fs.readSync(fd, buf, 0, buf.length, 0));
+    return /"source":\{"subagent"|"thread_source":"guardian/.test(head);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 function codexCwd(file) {
   const fd = fs.openSync(file, 'r');
   try {
@@ -156,6 +182,7 @@ export function findCodexTranscript(since, { home = process.env.CODEX_HOME || pa
     const f = path.join(dir, String(n));
     const t = fs.statSync(f).mtimeMs;
     if (t < since || (best && t <= best.t)) continue;
+    if (codexSubagent(f)) continue; // Codex's own reviewer ("guardian") runs: not the user's session
     if (root) {
       const cwd = codexCwd(f);
       if (!cwd || gitRoot(cwd) !== root) continue;
