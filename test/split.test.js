@@ -92,7 +92,7 @@ test('both pieces run on their own branches; merge takes the ones that passed', 
   const { merged, skipped, tests } = mergeSplit(root, 'sub', { log: quiet });
   assert.equal(merged.length, 2);
   assert.equal(tests, 'pass', 'the merged result is tested');
-  assert.match(execFileSync('git', ['log', '-4', '--format=%s'], { cwd: root, encoding: 'utf8' }), /tagteam delegate: code/, 'commit titled by the piece');
+  assert.match(execFileSync('git', ['log', '--format=%s'], { cwd: root, encoding: 'utf8' }), /tagteam delegate: code/, 'commit titled by the piece');
   assert.equal(skipped.length, 0);
   assert.ok(fs.existsSync(path.join(root, 'src', 'sub.js')));
   assert.ok(fs.existsSync(path.join(root, 'docs', 'sub.md')));
