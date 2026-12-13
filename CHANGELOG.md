@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.5 (2026-12-13)
 
 - **Agents save after each step that changes files**, not only before they stop. A usage limit can end a session
   without warning, and Codex Work mode in the ChatGPT app runs no tagteam hooks, so this keeps its notes at most one
