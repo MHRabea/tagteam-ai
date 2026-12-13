@@ -25,52 +25,129 @@ Restart your agent in the repo. In Codex, review and trust the tagteam hooks fro
 
 ## The simple guide
 
-Think of tagteam as a notebook your AI agents share. Before one stops, it writes down where it is. The next one reads
-the notebook and carries on.
+Think of tagteam as a notebook your AI agents share. While one works, tagteam writes down where it is. The next one
+reads the notebook and carries on.
 
 ### Step 1: set up once
 
 1. Open a terminal in your project folder.
-2. Type `npm i -g tagteam-ai` and press Enter.
-3. Type `tagteam setup` and press Enter. tagteam finds Claude Code and Codex on your computer. If you have both, it asks
-   once: "When one stops on a usage limit, start the other one by itself?" Type `y` for yes.
-4. Sign in to every account you have, all at once, so tagteam can switch for you later. Type the line for you:
+2. Install tagteam:
+   ```
+   npm i -g tagteam-ai
+   ```
+3. Set it up:
+   ```
+   tagteam setup
+   ```
+   tagteam finds Claude Code and Codex on your computer. If you have both, it asks once: "When one stops on a usage
+   limit, start the other one by itself?" Type `y` for yes.
+4. Sign in to every account you have, all at once. Type the line that fits you:
 
-| You have | Type |
-|---|---|
-| One Claude Code account and one ChatGPT (Codex) account | `tt auth` |
-| Two Claude Code accounts | `tt auth claude` |
-| Two ChatGPT (Codex) accounts | `tt auth chatgpt` |
+   | You have | Type |
+   |---|---|
+   | One Claude Code account and one ChatGPT (Codex) account | `tt auth` |
+   | Two Claude Code accounts | `tt auth claude` |
+   | Two ChatGPT (Codex) accounts | `tt auth chatgpt` |
 
-   A browser opens for each account. Check that it shows the right account, then sign in. You do this only once.
-   Type `tt auth plans` to see that every account says `signed in`.
+   A browser opens for each account. Check it shows the right account, then sign in. Then check that every account
+   says `signed in`:
+   ```
+   tt auth plans
+   ```
+5. Add the plugins, so you can just talk to your agent instead of typing commands.
 
-5. Want buttons instead of commands? Add the plugins:
-   - In Claude Code: `claude plugin marketplace add MHRabea/tagteam-ai`, then `claude plugin install tagteam@tagteam`
-   - In Codex: `codex plugin marketplace add MHRabea/tagteam-ai`, then `codex plugin add tagteam@tagteam`
+   In Claude Code:
+   ```
+   claude plugin marketplace add MHRabea/tagteam-ai
+   claude plugin install tagteam@tagteam
+   ```
+   In Codex:
+   ```
+   codex plugin marketplace add MHRabea/tagteam-ai
+   codex plugin add tagteam@tagteam
+   ```
 
-### Step 2: pick what is happening right now
+If something isn't ready later (an account signed out, or Codex hasn't trusted tagteam's hooks yet), the agent tells
+you at the start of the session, with the command that fixes it.
 
-| What is happening | With the plugin, say this to your agent | In the terminal, type this |
-|---|---|---|
-| **Starting new work** | Just start working. tagteam loads the notebook by itself. | `tt run claude` or `tt run codex` |
-| **In the middle, and you want the other AI** | In Claude Code: `/tagteam:chatgpt`. In Codex: `hand this to Claude Code`. | `tt switch chatgpt` or `tt switch claude` |
-| **The chat got long and was compacted** | Nothing. tagteam reminds the agent of your rules and unfinished checks. | Nothing |
-| **The agent stopped (limit, crash, closed window)** | Open the other AI and say `continue from the tagteam handoff`. | `tt switch chatgpt` or `tt switch claude` |
-| **You want the other AI to do one small job** | `/tagteam:delegate <the job>` | `tt delegate --task <short-name> "<the job>"` |
-| **A big job, and you want both AIs on it at once** | `split this between Claude and Codex` | `tt split <short-name> "<the job>"`, then `tt split merge <short-name>` |
-| **Coming back tomorrow** | Say `continue from the tagteam handoff`. | `tt session list`, then `tt session select 1` |
+### Step 2: you don't need to save by hand
 
-With two accounts of the same AI, use `tt switch claude2` or `tt switch codex2` to move to the second one. tagteam
-never does that by itself: it's your choice, and only for an account that's really yours to use (for example, work and
-personal). Using extra accounts to get past a usage limit can break the provider's terms.
+tagteam saves for you. After every reply the agent gives, it saves a checkpoint: the task, the files changed, the
+latest test results and your rules. It saves again when the session ends and before the chat is compacted. So the
+notebook is never more than one reply behind, even if the agent stops without warning.
 
-### Step 3: before you stop
+This works in Claude Code (terminal and desktop app) and in the Codex CLI, once Codex trusts tagteam's hooks. The one
+exception is the ChatGPT desktop app's Work mode: see "Codex Work mode" below.
 
-Say `save a tagteam handoff` (or `/handoff` in Claude Code). If you forget, tagteam saves your place anyway.
+Want to save right now anyway? Say:
+```
+save a tagteam handoff
+```
 
-If something isn't ready (an account signed out, or Codex hasn't trusted tagteam's hooks yet), the agent tells you
-at the start of the session, with the command that fixes it.
+### Step 3: pick what is happening right now
+
+**Starting new work.** Just start working. tagteam loads the notebook by itself. In a terminal:
+```
+tt run claude
+```
+(or `tt run codex`)
+
+**You want the other AI to take over.** In Claude Code, say `hand this to Codex`. In Codex, say
+`hand this to Claude Code`. It saves and opens the other one: the desktop app if you're in one, a terminal otherwise.
+In a terminal:
+```
+tt switch codex
+```
+(or `tt switch claude`)
+
+**The agent stopped (usage limit, crash, closed window).** You can't ask a stopped agent to save, and you don't need
+to: the last checkpoint is already there. Open the other AI in the same project and say:
+```
+continue from the tagteam handoff
+```
+In a terminal, `tt switch codex` or `tt switch claude` does the same. Before the next agent trusts the checkpoint,
+tagteam compares it with git, so edits from the last reply are included too. If you started with `tt run` and said
+yes to auto-switch, tagteam starts the other AI by itself.
+
+**The chat got long and was compacted.** Nothing to do. tagteam reminds the agent of your rules and unfinished checks.
+
+**You want the other AI to do one small job while you keep working.** Say `/tagteam:delegate <the job>` in Claude
+Code, or `give Claude Code this task: <the job>` in Codex. In a terminal:
+```
+tt delegate --task <short-name> "<the job>"
+```
+
+**A big job, and you want both AIs on it at once.** Commit your changes first, then say
+`split this between Claude and Codex: <the job>`. In a terminal:
+```
+tt split <short-name> "<the job>"
+```
+Each AI works on different files, on its own branch. When they finish, merge the parts that passed:
+```
+tt split merge <short-name>
+```
+
+**Coming back tomorrow.** Say `continue from the tagteam handoff`. To pick an older task in a terminal:
+```
+tt session list
+tt session select 1
+```
+
+### Codex Work mode: save as you go
+
+Work mode in the ChatGPT desktop app runs on OpenAI's servers, so tagteam's hooks don't run there and nothing is
+saved by itself. tagteam asks the agent to save after every step that changes files. But if it hits a usage limit before its next save, that last step's notes are lost. Your files aren't: every file it
+changed is still in your project, and the next agent sees those changes through git.
+
+To stay safe in Work mode:
+- Use the Codex CLI (terminal) for long jobs. It has the hooks.
+- Or say `save a tagteam handoff` after each big step.
+
+### Two accounts of the same AI
+
+To move to your second account, type `tt switch claude2` or `tt switch codex2`. tagteam never does that by itself:
+it's your choice, and only for an account that's really yours to use (for example, work and personal). Using extra
+accounts to get past a usage limit can break the provider's terms.
 
 More detail: [step-by-step quick start](docs/quick-start.md) (also `tt guide`).
 

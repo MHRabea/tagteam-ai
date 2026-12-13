@@ -68,7 +68,7 @@ const END = '<!-- tagteam:end -->';
 export const AGENT_BLOCK = `## Session continuity (tagteam)
 - At session start, run \`tagteam resume\` and read the output. It holds the current task, constraints, decisions and drift warnings for this repo.
 - Never break a listed constraint. If drift is reported, check the handoff against the code before acting on it.
-- Save a structured handoff after meaningful milestones and before long-running work. Keep the selected task ID for subsequent saves.
+- Save a handoff after each step that changes files, not only at the end: a usage limit can stop you mid-task without warning, and in some apps (Codex Work mode in the ChatGPT app) no tagteam hook saves for you. Keep the selected task ID for subsequent saves.
 - Before you stop, save a handoff: call the \`save_handoff\` tool of the \`tagteam\` MCP server if you have it; otherwise pipe JSON to \`tagteam capture --json --agent <your-name>\`.
   Fields: task {title, goal, acceptance[]}, completed[], in_progress[], next_action, known_issues[], tests {command, result: pass|fail|not_run, notes}, pending_checks[{check, why}], decisions[{decision, why}], constraints[{text, paths[]}].`;
 

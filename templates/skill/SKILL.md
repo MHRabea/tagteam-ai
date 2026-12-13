@@ -45,6 +45,14 @@ To move the whole session instead, call `save_handoff` and then `continue_in`: i
 For a desktop app request, pass `destination: "desktop"` and `to: "codex"` or `to: "claude"`. Relay the project and model check and fallback prompt.
 For a terminal request, pass `destination: "terminal"`. Omit destination when unspecified to use the checkout preference.
 
+## Split one task between Claude Code and Codex
+
+When the user asks to split a task between Claude and Codex, or to have both work on it at once:
+
+1. The user's changes must be committed first: both agents start from the last commit.
+2. Run `tagteam split <short-name> "<the task>" --yes` in a terminal, with `--test "<test command>"` when the repo has one. It takes several minutes and uses both accounts, so run it in the background if your shell has a time limit.
+3. Tell the user what each piece reports (files changed, rule hits, test result). Run `tagteam split merge <short-name>` only after the user says to merge.
+
 ## Before committing
 
 Run `tagteam status` (or `tagteam check --base main` to check the whole branch against the constraints). Exit code 2 means drift or a guardrail hit: show the user the warnings and do not commit files that break a constraint without their go-ahead.

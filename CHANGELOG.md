@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **Agents save after each step that changes files**, not only before they stop. A usage limit can end a session
+  without warning, and Codex Work mode in the ChatGPT app runs no tagteam hooks, so this keeps its notes at most one
+  step behind. The rule is in the `AGENTS.md` block and in the desktop handoff draft.
+- **The plugins know `tt split`.** "Split this between Claude and Codex" runs it, and the merge waits for your go-ahead.
+- **README: the simple guide is rewritten** in plain steps, one command per box, including what to do when an agent
+  stops on a limit and what Work mode can't save.
+
 ## 0.9.4 (2026-12-13)
 
 - **"Hand this to Codex" (or Claude) picks the app by itself.** With no `tt destination` preference, a handoff from a
