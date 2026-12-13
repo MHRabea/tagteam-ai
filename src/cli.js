@@ -7,6 +7,7 @@ import * as store from './store.js';
 import { gitRoot, remoteUrl } from './git.js';
 import { redact } from './redact.js';
 import { capture, contextPack, handoffReceipt, handoffTime, statusReport, renderHandoff, HandoffInput, checkRange, prReport, statusJson } from './handoff.js';
+import { laterCheck } from './compaction.js';
 import { attachedMessages, readTranscript, recentUserMessages, transcriptBelongs } from './transcript.js';
 import { INSTALLERS, repoHasTagteamHooks } from './install.js';
 import { setup } from './setup.js';
@@ -411,6 +412,13 @@ async function main() {
         transcript_path: hook.transcript_path,
       });
       if (!opt.auto) console.log(`Saved handoff ${h.id}`);
+      // The first prompt after compaction: the summary is in the transcript now, so say what it left out.
+      const pending = opt.reason === 'prompt' && store.takeCompaction(root, hook.session_id);
+      if (pending) {
+        const note = laterCheck({ file: pending, handoff: h, constraints: store.allConstraints(root) });
+        if (note === null) store.markCompaction(root, hook.session_id, pending); // still not written: try the next prompt
+        else if (note) process.stdout.write(note);
+      }
       return;
     }
 
@@ -422,7 +430,12 @@ async function main() {
         if (!opt.hook) console.log('Project not registered. Run `tagteam init`.');
         return;
       }
-      const pack = contextPack(root, { taskId: process.env.TAGTEAM_TASK ?? store.sessionTask(root, hook.session_id) });
+      // Claude Code and Codex start the session again after compacting it, with source "compact".
+      // Claude Code writes the compaction summary to the transcript only after this hook, so it is checked on the
+      // next prompt; Codex encrypts its summary, so there is nothing to check later.
+      const compacted = hook.source === 'compact' ? { transcript: hook.transcript_path, later: !opt.agent && Boolean(hook.session_id) } : undefined;
+      const pack = contextPack(root, { taskId: process.env.TAGTEAM_TASK ?? store.sessionTask(root, hook.session_id), compacted });
+      if (compacted?.checkLater) store.markCompaction(root, hook.session_id, compacted.file);
       // Gemini CLI and Antigravity read hook output as JSON only; plain text would be ignored.
       const wrapped = opt.hook && pack ? sessionContext(opt.agent, pack) : null;
       if (wrapped) return process.stdout.write(JSON.stringify(wrapped));

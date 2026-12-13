@@ -160,6 +160,7 @@ tagteam fixes all four with a small local CLI.
 | | Native resume | Memory / rules files | Provider switchers | **tagteam** |
 |---|:-:|:-:|:-:|:-:|
 | Works across different agents (Claude Code, Codex, any MCP client) | – | partial | – | ✅ |
+| **After compaction:** lists the rules, open steps and checks the agent's own summary left out | – | – | – | ✅ |
 | **Drift detection:** warns when the repo changed since the handoff | – | – | – | ✅ |
 | **Handoff check:** tells the agent what its handoff is missing, while it can still fix it | – | – | – | ✅ |
 | Handoff written even when the agent hit its limit or crashed | – | – | – | ✅ |
@@ -170,6 +171,27 @@ tagteam fixes all four with a small local CLI.
 | **Team rules in CI:** the same rules fail a pull request (GitHub Action) | – | – | – | ✅ |
 | Nothing added to your repo (unless you opt in to shared rules) | ✅ | – | ✅ | ✅ |
 | Secrets redacted before anything is saved | n/a | – | n/a | ✅ |
+
+### After compaction: what the summary left out
+
+When Claude Code compacts a long session, the agent goes on from a summary it wrote itself, and a rule you gave at
+the start may not be in it. tagteam saves a handoff just before compaction. Right after it, the agent gets a note
+that this is the same session (nothing crashed, no other agent took over) and what the session had before compaction:
+your last request, its plan, the files it changed and anything that failed.
+
+Claude Code writes the compaction summary a moment after that, so with your next message tagteam reads it and tells
+the agent which rules, open plan steps and unfinished checks **the summary does not mention**. If it kept them all,
+tagteam says nothing.
+
+```
+### ⚠ The compaction summary left these out — they still apply
+- Rule: Never change the public API of fetch.js
+- Open step: Add tests for backoff
+- Not checked yet: Refund flow on the sandbox
+```
+
+The match is by words, so a reworded item still counts as kept and an item can be listed when it was only
+paraphrased. Codex encrypts its summary, so after a Codex compaction tagteam lists every rule, open step and check.
 
 ### Drift detection
 
@@ -230,7 +252,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: MHRabea/tagteam-ai@v0.8.4
+      - uses: MHRabea/tagteam-ai@v0.9.0
 ```
 
 The same rule your AI agent was told about at session start is the one your CI checks, so an agent (or a person) can't quietly change a file you protected.
@@ -258,7 +280,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: MHRabea/tagteam-ai@v0.8.4
+      - uses: MHRabea/tagteam-ai@v0.9.0
         with:
           comment: true
 ```

@@ -4,6 +4,8 @@ import { z } from 'zod';
 import * as store from './store.js';
 import { gitState, isAncestor, commitsSince, filesChangedSince, filesChangedInRange, snapshot, tryGit } from './git.js';
 import { sessionTranscripts, stoppedAt, transcriptOf } from './history.js';
+import { afterCompaction, mentioned } from './compaction.js';
+import { transcriptBelongs } from './transcript.js';
 import { redactDeep } from './redact.js';
 import { readVerification } from './verify.js';
 
@@ -60,9 +62,10 @@ function liveTranscript(prev) {
 // list, so without a reminder the earlier agent's unfinished checks and known issues would silently disappear.
 export function droppedItems(prev, h) {
   if (!prev || !h || prev.id === h.id) return [];
-  // Agents reword: "Hosted CI" is still listed as "Hosted CI for PRs #74-#76".
+  // Agents reword: "Hosted CI" is still listed as "Hosted CI for PRs #74-#76", "Run the calculator tests on Node 18"
+  // as "Run npm test on Node 18".
   const norm = (x) => x.toLowerCase().replace(/\s+/g, ' ').trim();
-  const has = (xs, x) => (xs ?? []).some((y) => norm(y) === norm(x) || (norm(x).length >= 4 && norm(y).includes(norm(x))));
+  const has = (xs, x) => (xs ?? []).some((y) => norm(y) === norm(x) || (norm(x).length >= 4 && (norm(y).includes(norm(x)) || mentioned(y, x))));
   const done = [...(h.completed ?? []), ...(h.evidence ?? []).map((e) => e.check)];
   const checks = (xs) => (xs ?? []).map((c) => c.check);
   return [
@@ -344,7 +347,10 @@ export function handoffReceipt(root, handoff) {
 
 // sessionStart (ms): when the asking session began. A handoff saved since then (a hook checkpoint mid-turn, or the
 // agent's own save) holds that session's own transcript, so "the last session" is the one before it.
-export function contextPack(root, { maxChars = HOOK_MAX_CHARS, taskId = process.env.TAGTEAM_TASK, handoff, sessionStart } = {}) {
+// compacted: the pack is for a session that just compacted its context ({ transcript } from the hook, if known; later:
+// the summary can be checked on the next prompt). It is the same session going on, so it gets what it had before
+// compaction instead of "where the last session stopped". Sets compacted.checkLater and compacted.file.
+export function contextPack(root, { maxChars = HOOK_MAX_CHARS, taskId = process.env.TAGTEAM_TASK, handoff, sessionStart, compacted } = {}) {
   let h = handoff ?? store.latestHandoff(root, taskId);
   if (h && !store.historyOn(root)) h = Object.fromEntries(Object.entries(h).filter(([k]) => !CONVERSATION.includes(k)));
   if (handoff) taskId = handoff.task_id;
@@ -358,11 +364,20 @@ export function contextPack(root, { maxChars = HOOK_MAX_CHARS, taskId = process.
   let last = transcriptOf(h);
   const others = sessionTranscripts(root, taskId).filter((f) => f !== last);
   if (last && sessionStart && Date.parse(h.created_at) >= sessionStart) last = others.shift() ?? null;
-  const stopped = last ? stoppedAt(last, others.filter((f) => f !== last)) : '';
+  const stopped = last && !compacted ? stoppedAt(last, others.filter((f) => f !== last)) : '';
+  const ownFile = compacted && store.historyOn(root) ? (compacted.transcript && fs.existsSync(compacted.transcript) && transcriptBelongs(compacted.transcript, root) ? compacted.transcript : transcriptOf(h)) : null;
+  let afterCompact = '';
+  if (compacted) {
+    const r = afterCompaction({ file: ownFile, handoff: h, constraints, later: compacted.later });
+    afterCompact = r.text;
+    compacted.file = ownFile;
+    compacted.checkLater = r.checkLater; // the caller arranges the check on the next prompt
+  }
 
   const build = (compact) => {
     const out = [];
     const add = (name, prio, text) => out.push({ name, prio, text });
+    if (afterCompact) add('after compaction', 1, afterCompact);
     if (taskId) add('task ID', 1, h ? `Task ID: ${taskId}` : `No saved handoff for task "${taskId}". Save progress using this task ID.`);
     if (drift.length) add('drift', 1, `## ⚠ Drift since handoff — verify before trusting it\n${bullets(drift)}`);
     if (guard.length) {

@@ -335,3 +335,28 @@ export function listSessionHandoffs(root, taskId, limit = Infinity) {
   }
   return matches;
 }
+
+// Sessions whose compaction summary is still to be checked: { session_id: { transcript, at } }. An entry older than a
+// day is dropped, so a session that never sends another prompt leaves nothing behind for long.
+const COMPACTION_TTL_MS = 24 * 60 * 60 * 1000;
+const compactionFile = (root) => file(root, 'compaction-checks.json');
+function liveCompactions(root) {
+  const all = readJson(compactionFile(root), {});
+  return Object.fromEntries(Object.entries(all).filter(([, v]) => Date.now() - Date.parse(v?.at) < COMPACTION_TTL_MS));
+}
+export function markCompaction(root, sessionId, transcript) {
+  if (!sessionId || !transcript) return;
+  withLock(root, () => writeJson(compactionFile(root), { ...liveCompactions(root), [sessionId]: { transcript, at: new Date().toISOString() } }));
+}
+// The transcript to check for this session, removed from the list; null if none.
+export function takeCompaction(root, sessionId) {
+  if (!sessionId || !fs.existsSync(compactionFile(root))) return null;
+  return withLock(root, () => {
+    const live = liveCompactions(root);
+    const entry = live[sessionId];
+    if (!entry) return null;
+    delete live[sessionId];
+    writeJson(compactionFile(root), live);
+    return entry.transcript;
+  });
+}

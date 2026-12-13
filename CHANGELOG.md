@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.0 (2026-12-13)
+
+- **After compaction, the agent is told what its summary left out.** Claude Code writes the compaction summary just
+  after the session restarts, so on the next message tagteam reads it and lists the rules, open plan steps and
+  unfinished checks it does not mention (nothing, if it kept them all). Right after compaction the context says it is
+  the same session going on, with its last request, plan, changed files and failures, instead of "where the last
+  session stopped" and "cut off during". Codex encrypts its summary, so there the rules and checks are shown as usual.
+- **Reworded checks are recognized.** "Run the calculator tests on Node 18" and "Run npm test on Node 18" count as the
+  same check, so saving a handoff no longer warns that the first was dropped.
+
 ## 0.8.4 (2026-12-12)
 
 - **Redaction no longer hides ordinary words.** "per-token rate limit" was saved as "per-token [REDACTED] limit", and
