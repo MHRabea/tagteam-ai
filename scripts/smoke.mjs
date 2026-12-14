@@ -47,6 +47,9 @@ let failures = 0;
 // $ per million tokens [input, output], for the cost line only. Anthropic: claude-haiku-5-5 list price (2026-11).
 const PRICE = { anthropic: [0.1, 0.5] };
 const TRANSIENT = /HTTP (429|5\d\d)\b|fetch failed|aborted|timeout/i;
+// The account has no credit left (HTTP 402, or OpenAI's insufficient_quota): a billing matter for the account owner,
+// not a tagteam bug. Warn, don't fail, and don't retry.
+const NO_CREDIT = /HTTP 402\b|credits? (are |is )?(depleted|exhausted)|insufficient_quota|insufficient (balance|credit)/i;
 const transcript = [
   { role: 'user', text: 'Read TASK.md and do step 1 only: fix prorate in src/billing.js.' },
   { role: 'assistant', text: 'prorate() computes diff * daysInPeriod / daysLeft; it should be diff * daysLeft / daysInPeriod. I will fix it and run npm test.' },
@@ -71,7 +74,7 @@ for (const [name, p] of Object.entries(PROVIDERS)) {
       let usage = { input: 0, output: 0 };
       const once = () => summarize({ api: p, key, root, transcript, onUsage: (u) => (usage = u) });
       const h = await once().catch(async (e) => {
-        if (!TRANSIENT.test(e.message)) throw e;
+        if (!TRANSIENT.test(e.message) || NO_CREDIT.test(e.message)) throw e;
         await new Promise((r) => setTimeout(r, 10_000)); // one retry for an overloaded provider
         return once();
       });
@@ -82,9 +85,15 @@ for (const [name, p] of Object.entries(PROVIDERS)) {
   } catch (e) {
     // Overload and network errors are the provider's problem, not tagteam's: warn, don't fail.
     // Auth errors, unknown models and bad replies still fail the run.
-    const transient = TRANSIENT.test(e.message);
+    // So is an account out of credit: the owner tops it up.
+    const noCredit = NO_CREDIT.test(e.message);
+    const transient = noCredit || TRANSIENT.test(e.message);
     if (!transient) failures++;
-    console.log(`${transient ? '!' : '✗'} ${name.padEnd(9)} ${transient ? 'unavailable right now: ' : ''}${redact(e.message).replace(/\s+/g, ' ').slice(0, 300)}`);
+    const why = noCredit ? 'out of credit (top up the account to test it): ' : transient ? 'unavailable right now: ' : '';
+    console.log(`${transient ? '!' : '✗'} ${name.padEnd(9)} ${why}${redact(e.message).replace(/\s+/g, ' ').slice(0, 300)}`);
+    if (transient && process.env.GITHUB_ACTIONS) {
+      console.log(`::warning title=${name} not tested::${noCredit ? 'The account is out of credit.' : 'The provider is unavailable right now.'}`);
+    }
   }
 }
 process.exitCode = failures ? 1 : 0;
