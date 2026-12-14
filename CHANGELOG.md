@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.6 (2026-12-14)
 
 - **OpenCode saves by itself.** `tagteam install opencode` now adds a small OpenCode plugin
   (`.opencode/plugins/tagteam.js`). It saves a tagteam checkpoint after each tool call that can change files and when
