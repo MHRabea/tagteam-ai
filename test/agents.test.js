@@ -64,6 +64,34 @@ test('opencode: AGENTS.md block and opencode.json MCP entry', () => {
   assert.equal(c.mcp.tagteam.type, 'local');
   assert.ok(c.mcp.tagteam.command.includes('mcp'));
   assert.match(read(root, 'AGENTS.md'), /tagteam resume/);
+  assert.match(read(root, '.opencode/plugins/tagteam.js'), /tool\.execute\.after/);
+});
+
+test('opencode plugin: saves after tools that can change files, and before compaction', async () => {
+  const os = await import('node:os');
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'tagteam-ocbin-'));
+  const log = path.join(bin, 'calls.log');
+  const js = path.join(bin, 'tagteam.js');
+  fs.writeFileSync(js, `require('fs').appendFileSync(${JSON.stringify(log)}, process.argv.slice(2).join(' ') + ' <' + require('fs').readFileSync(0, 'utf8') + '>\\n'); if (process.argv[2] === 'resume') process.stdout.write('CONTEXT');\n`);
+  if (process.platform === 'win32') fs.writeFileSync(path.join(bin, 'tagteam.cmd'), `@node "%~dp0tagteam.js" %*\r\n`);
+  else fs.writeFileSync(path.join(bin, 'tagteam'), `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} "${js}" "$@"\n`, { mode: 0o755 });
+  const PATH0 = process.env.PATH;
+  process.env.PATH = `${bin}${path.delimiter}${PATH0}`;
+  try {
+    const { Tagteam } = await import('../templates/opencode/tagteam.js');
+    const hooks = await Tagteam({ directory: bin });
+    await hooks['tool.execute.after']({ tool: 'read', sessionID: 's1' });
+    assert.ok(!fs.existsSync(log), 'a read-only tool saves nothing');
+    await hooks['tool.execute.after']({ tool: 'edit', sessionID: 's1' });
+    const output = { context: [] };
+    await hooks['experimental.session.compacting']({ sessionID: 's1' }, output);
+    const calls = fs.readFileSync(log, 'utf8');
+    assert.match(calls, /capture --auto --agent opencode --reason checkpoint <\{"session_id":"s1"/);
+    assert.match(calls, /--reason precompact/);
+    assert.match(output.context[0], /CONTEXT/);
+  } finally {
+    process.env.PATH = PATH0;
+  }
 });
 
 test('cline: a rules file in .clinerules', () => {

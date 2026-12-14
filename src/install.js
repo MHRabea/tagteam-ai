@@ -6,6 +6,7 @@ import { readJson, writeJson, writeFile } from './store.js';
 
 const TEMPLATE = fileURLToPath(new URL('../templates/handoff.md', import.meta.url));
 const SKILL = fileURLToPath(new URL('../templates/skill/SKILL.md', import.meta.url));
+const OPENCODE_PLUGIN = fileURLToPath(new URL('../templates/opencode/tagteam.js', import.meta.url));
 // Also matches hooks from the pre-rename name (acm) so re-installing replaces them.
 const isOurs = (command) => /^(tagteam|acm)\s/.test(command ?? '');
 
@@ -171,7 +172,8 @@ export function installAntigravity(root) {
   ];
 }
 
-// OpenCode reads AGENTS.md (shared with Codex) and MCP servers from opencode.json.
+// OpenCode reads AGENTS.md (shared with Codex), MCP servers from opencode.json and plugins from .opencode/plugins/.
+// The plugin saves a checkpoint after each turn and keeps tagteam's context through compaction.
 export function installOpenCode(root) {
   const f = path.join(root, 'AGENTS.md');
   writeFile(f, upsertBlock(readText(f), AGENT_BLOCK));
@@ -181,7 +183,9 @@ export function installOpenCode(root) {
   const { command, args } = mcpEntry();
   c.mcp.tagteam = { type: 'local', command: [command, ...args], enabled: true };
   writeJson(cfgFile, c);
-  return [`Updated ${f}`, `MCP:     ${cfgFile}`];
+  const plugin = path.join(root, '.opencode', 'plugins', 'tagteam.js');
+  writeFile(plugin, fs.readFileSync(OPENCODE_PLUGIN, 'utf8'));
+  return [`Updated ${f}`, `MCP:     ${cfgFile}`, `Plugin:  ${plugin} (saves a checkpoint after each turn)`, 'Restart OpenCode in this repo.'];
 }
 
 // Cline reads every file in .clinerules/. Its MCP servers are set in the extension, not the repo.

@@ -323,7 +323,7 @@ async function main() {
         const cfg = readConfig();
         if (!Object.keys(cfg.profiles).length) return console.log('No profiles. Try: tagteam profile add claude');
         for (const [n, p] of Object.entries(cfg.profiles)) {
-          const where = p.provider?.base_url || p.env?.ANTHROPIC_BASE_URL || p.command || (p.agent === 'none' ? `${p.api?.baseUrl} (summarizer only)` : p.configDir ? `second login in ${p.configDir}` : 'native login');
+          const where = p.provider?.base_url || p.env?.ANTHROPIC_BASE_URL || p.command || (p.agent === 'none' ? `${p.api?.baseUrl} (summarizer only)` : p.configDir ? `second login in ${p.configDir}` : needsKey(p) ? `${p.api?.baseUrl ?? 'provider default'} (API key)` : 'native login');
           const key = needsKey(p) ? (p.key ? 'key stored' : 'NO KEY') : 'no key needed';
           console.log(`${n.padEnd(14)} ${p.agent.padEnd(7)} ${(p.model ?? '-').padEnd(18)} ${where}  [${key}]`);
         }

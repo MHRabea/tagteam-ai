@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **OpenCode saves by itself.** `tagteam install opencode` now adds a small OpenCode plugin
+  (`.opencode/plugins/tagteam.js`). It saves a tagteam checkpoint after each tool call that can change files and when
+  a turn ends, with no model call, and before compaction it adds tagteam's task, next step and rules to the compaction
+  prompt. Tested live with OpenCode 1.19.6 on DeepSeek.
+- **`tt profile list`** shows an API-key profile's endpoint instead of "native login".
+- **Nightly:** a provider account out of credit is a warning, not a failure.
+
 ## 0.9.5 (2026-12-13)
 
 - **Agents save after each step that changes files**, not only before they stop. A usage limit can end a session
