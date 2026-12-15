@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **The guard fails closed.** If tagteam's guard hook crashes or can't read the request, it now blocks the action
+  and says why, instead of letting it through unchecked. `TAGTEAM_GUARD=off` lets actions through until it is fixed.
+  Every other hook still fails open, so a tagteam bug never stops a session. (#7)
+- **Antigravity on Windows:** `tagteam install antigravity` writes hooks that call `tagteam.cmd`, because Windows
+  PowerShell 5.1 refuses npm's `tagteam.ps1` shim under the default execution policy. Run the install again to
+  update an existing repo. (#8)
+
 ## 0.9.8 (2026-12-16)
 
 - **Handoffs queued in a sandbox are restored in the same checkout.** When a session can't write tagteam's data folder

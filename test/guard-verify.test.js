@@ -53,7 +53,7 @@ test('blockingRule: local and shared rules block, warn-only never does, the swit
   }
 });
 
-test('guard hook: exit 2 with the reason for a protected file, 0 otherwise, never blocks on bad input', () => {
+test('guard hook: exit 2 with the reason for a protected file, 0 otherwise, blocks input it cannot read (issue #7)', () => {
   const root = guardedRepo();
   const blocked = hook(root, 'Edit', { file_path: path.join(root, 'src', 'payments', 'gateway.js') });
   assert.equal(blocked.status, 2);
@@ -63,7 +63,7 @@ test('guard hook: exit 2 with the reason for a protected file, 0 otherwise, neve
   assert.equal(hook(root, 'MultiEdit', { file_path: path.join(root, 'LICENSE'), edits: [] }).status, 2);
   assert.equal(hook(root, 'Write', { file_path: path.join(root, 'src', 'app.js') }).status, 0);
   assert.equal(hook(root, 'Write', { file_path: path.join(root, 'config', 'x.json') }).status, 0, 'warn-only');
-  assert.equal(cli(root, ['guard', '--hook'], 'not json').status, 0);
+  assert.equal(cli(root, ['guard', '--hook'], 'not json').status, 2);
   assert.equal(cli(root, ['guard', '--hook'], '').status, 0);
   const off = cli(root, ['guard', 'off']);
   assert.equal(off.status, 1, 'an agent (no terminal) cannot switch the guard off');
@@ -214,4 +214,20 @@ test('guard: the block message never tells the agent how to switch the guard off
   const msg = denyMessage('src/payments/gateway.js', { text: 'x', paths: ['src/payments/**'] });
   assert.doesNotMatch(msg, /guard off/);
   assert.match(msg, /ask the user/);
+});
+
+// Issue #7: a guard that crashes must not let the action through. Only the guard fails closed; other hooks stay open.
+test('the guard hook blocks the action when it cannot check it', () => {
+  const root = makeRepo();
+  const broken = cli(root, ['guard', '--hook'], '{not json');
+  assert.equal(broken.status, 2);
+  assert.match(broken.stderr, /could not check this action.*blocked to be safe/);
+  const ag = cli(root, ['guard', '--hook', '--agent', 'antigravity'], '{not json');
+  assert.equal(ag.status, 0);
+  assert.equal(JSON.parse(ag.stdout).decision, 'deny');
+  assert.equal(cli(root, ['guard', '--hook', '--no-such-flag'], '{}').status, 2);
+  const off = spawnSync(process.execPath, [CLI, 'guard', '--hook'], { cwd: root, input: '{not json', encoding: 'utf8', env: { ...process.env, TAGTEAM_GUARD: 'off' } });
+  assert.equal(off.status, 0);
+  assert.equal(cli(root, ['resume', '--hook', '--no-such-flag'], '{}').status, 0);
+  assert.equal(cli(root, ['guard', '--hook'], JSON.stringify({ tool_name: 'Edit', cwd: root, tool_input: { file_path: path.join(root, 'a.js') } })).status, 0);
 });

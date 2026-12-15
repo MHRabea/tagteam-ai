@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { makeRepo } from './helpers.js';
 import * as store from '../src/store.js';
 import { capture } from '../src/handoff.js';
-import { installAntigravity, INSTALLERS } from '../src/install.js';
+import { installAntigravity, antigravityHook, INSTALLERS } from '../src/install.js';
 import { normaliseHook } from '../src/hooks.js';
 
 const CLI = fileURLToPath(new URL('../src/cli.js', import.meta.url));
@@ -91,4 +91,16 @@ test('Stop: saves the git state once, not again on every unchanged turn', () => 
   fs.writeFileSync(path.join(root, 'new.js'), 'x');
   stop();
   assert.equal(store.listHandoffs(root).length, 3, 'a change in the repo is saved');
+});
+
+// Issue #8: Windows PowerShell 5.1 refuses npm's tagteam.ps1 under the default execution policy.
+test('on Windows the Antigravity hooks call tagteam.cmd', () => {
+  const all = (h) => Object.values(h).flatMap((groups) => groups.flatMap((g) => g.hooks.map((x) => x.command)));
+  assert.ok(all(antigravityHook('win32')).every((c) => c.startsWith('tagteam.cmd ')));
+  assert.ok(all(antigravityHook('linux')).every((c) => c.startsWith('tagteam ')));
+  const root = makeRepo();
+  installAntigravity(root, { platform: 'win32' });
+  const h = JSON.parse(fs.readFileSync(path.join(root, '.agents', 'hooks.json'), 'utf8'));
+  assert.equal(h.tagteam.PreToolUse[0].hooks[0].command, 'tagteam.cmd guard --hook --agent antigravity');
+  assert.match(h.tagteam.PreToolUse[0].matcher, /run_command/);
 });

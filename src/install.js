@@ -152,10 +152,19 @@ export const ANTIGRAVITY_HOOK = {
   Stop: [{ hooks: [{ type: 'command', command: 'tagteam capture --auto --agent antigravity --reason session_end', timeout: 30 }] }],
 };
 
-export function installAntigravity(root) {
+// On Windows, Antigravity runs hooks in Windows PowerShell 5.1, which resolves "tagteam" to npm's tagteam.ps1 shim, and
+// the default execution policy refuses to run it. tagteam.cmd needs no policy change (reported in issue #8).
+export function antigravityHook(platform = process.platform) {
+  if (platform !== 'win32') return ANTIGRAVITY_HOOK;
+  const cmd = (c) => c.replace(/^tagteam /, 'tagteam.cmd ');
+  return Object.fromEntries(Object.entries(ANTIGRAVITY_HOOK).map(([event, groups]) =>
+    [event, groups.map((g) => ({ ...g, hooks: g.hooks.map((x) => ({ ...x, command: cmd(x.command) })) }))]));
+}
+
+export function installAntigravity(root, { platform = process.platform } = {}) {
   const hooksFile = path.join(root, '.agents', 'hooks.json');
   const h = readJson(hooksFile, {});
-  h.tagteam = ANTIGRAVITY_HOOK;
+  h.tagteam = antigravityHook(platform);
   writeJson(hooksFile, h);
   const mcpFile = path.join(root, '.agents', 'mcp_config.json');
   const m = readJson(mcpFile, {});

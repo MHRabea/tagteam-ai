@@ -153,6 +153,13 @@ try {
 } catch (e) {
   // A bad flag gets one readable line, not a Node stack trace. Hooks must never break the agent session.
   const hook = process.argv.includes('--hook') || process.argv.includes('--auto');
+  // Except the guard, which fails closed (see guardHook): exit 2 blocks the action in Claude Code and Gemini CLI.
+  if (hook && process.argv.includes('guard') && process.env.TAGTEAM_GUARD !== 'off') {
+    const reason = `tagteam guard could not check this action (${e.message.split('. ')[0]}), so it was blocked to be safe. Ask the user to run "tagteam doctor".`;
+    if (process.argv.includes('antigravity')) process.stdout.write(JSON.stringify({ decision: 'deny', reason }));
+    else console.error(reason);
+    process.exit(process.argv.includes('antigravity') ? 0 : 2);
+  }
   console.error(`tagteam: ${e.message.split('. ')[0]}.\nRun "tagteam --help" for usage.`);
   process.exit(hook ? 0 : 1);
 }
@@ -567,40 +574,14 @@ async function main() {
     }
 
     case 'guard': {
-      const g = await import('./guard.js');
       if (opt.hook) {
-        // PreToolUse hook: exit 2 with the reason on stderr (Antigravity: a JSON deny) blocks the tool call and tells the agent why.
-        const hook = normaliseHook(parseJson((await readStdin()) || '{}', 'hook'));
-        const deny = (reason) => denyTool(opt.agent, reason);
-        const root = gitRoot(hook.cwd || process.cwd());
-        if (!root || pluginDefers(root)) return;
-        if (['Bash', 'PowerShell', 'run_shell_command'].includes(hook.tool_name)) {
-          const { shellWriteTargets } = await import('./shellguard.js');
-          const os = await import('node:os');
-          const path = await import('node:path');
-          const shellCwd = hook.tool_input?.dir_path ? path.resolve(hook.cwd || root, hook.tool_input.dir_path) : hook.cwd || root;
-          for (const t of shellWriteTargets(hook.tool_input?.command, shellCwd)) {
-            const p = t.path.replace(/^~(?=[\\/]|$)/, os.homedir());
-            const abs = path.resolve(t.cwd, p);
-            const self = g.selfTarget(root, { file_path: abs });
-            const rule = self ? null : g.shellBlockingRule(root, abs);
-            if (!self && !rule) continue;
-            return deny(self ? g.selfDenyMessage(self) : g.shellDenyMessage(t.path, rule));
-          }
-          // A test run: remember the code it is about to test, so a later handoff's result can be checked against it.
-          try {
-            const tr = await import('./testrun.js');
-            if (tr.isTestCommand(hook.tool_input?.command, store.latestHandoff(root)?.tests?.command)) tr.recordTestRun(root, hook.tool_input.command);
-          } catch {}
-          return;
-        }
-        const self = g.selfTarget(root, { cwd: hook.cwd, ...hook.tool_input });
-        if (self) return deny(g.selfDenyMessage(self));
-        const file = g.targetPath(root, { cwd: hook.cwd, ...hook.tool_input });
-        const rule = g.blockingRule(root, file);
-        if (rule) deny(g.denyMessage(file, rule));
-        return;
+        // The one hook that fails closed: if the guard itself breaks, the action it was asked about is blocked, not
+        // let through unchecked. Every other hook fails open so a tagteam bug never stops the session.
+        if (process.env.TAGTEAM_GUARD === 'off') return;
+        try { return await guardHook(); }
+        catch (e) { return denyTool(opt.agent, guardFailedMessage(e)); }
       }
+      const g = await import('./guard.js');
       const root = requireRoot();
       if (args[0] === 'off' && !(process.stdin.isTTY && process.stdout.isTTY)) {
         // Agents run commands without a terminal. Refusing here keeps an agent from switching off its own guard.
@@ -906,6 +887,47 @@ async function main() {
     default:
       throw new Error(`Unknown command: ${cmd}\n\n${HELP}`);
   }
+}
+
+// PreToolUse hook: exit 2 with the reason on stderr (Antigravity: a JSON deny) blocks the tool call and tells the agent why.
+async function guardHook() {
+  const g = await import('./guard.js');
+  const hook = normaliseHook(parseJson((await readStdin()) || '{}', 'hook'));
+  const deny = (reason) => denyTool(opt.agent, reason);
+  const root = gitRoot(hook.cwd || process.cwd());
+  if (!root || pluginDefers(root)) return;
+  if (['Bash', 'PowerShell', 'run_shell_command'].includes(hook.tool_name)) {
+    const { shellWriteTargets } = await import('./shellguard.js');
+    const os = await import('node:os');
+    const path = await import('node:path');
+    const shellCwd = hook.tool_input?.dir_path ? path.resolve(hook.cwd || root, hook.tool_input.dir_path) : hook.cwd || root;
+    for (const t of shellWriteTargets(hook.tool_input?.command, shellCwd)) {
+      const p = t.path.replace(/^~(?=[\\/]|$)/, os.homedir());
+      const abs = path.resolve(t.cwd, p);
+      const self = g.selfTarget(root, { file_path: abs });
+      const rule = self ? null : g.shellBlockingRule(root, abs);
+      if (!self && !rule) continue;
+      return deny(self ? g.selfDenyMessage(self) : g.shellDenyMessage(t.path, rule));
+    }
+    // A test run: remember the code it is about to test, so a later handoff's result can be checked against it.
+    try {
+      const tr = await import('./testrun.js');
+      if (tr.isTestCommand(hook.tool_input?.command, store.latestHandoff(root)?.tests?.command)) tr.recordTestRun(root, hook.tool_input.command);
+    } catch {}
+    return;
+  }
+  const self = g.selfTarget(root, { cwd: hook.cwd, ...hook.tool_input });
+  if (self) return deny(g.selfDenyMessage(self));
+  const file = g.targetPath(root, { cwd: hook.cwd, ...hook.tool_input });
+  const rule = g.blockingRule(root, file);
+  if (rule) deny(g.denyMessage(file, rule));
+  return;
+}
+
+function guardFailedMessage(e) {
+  const why = String(e?.message ?? e).split('\n')[0];
+  return `tagteam guard could not check this action (${why}), so it was blocked to be safe. ` +
+    'Ask the user to run "tagteam doctor" in their terminal. To let actions through until it is fixed, they can set TAGTEAM_GUARD=off.';
 }
 
 main().catch((e) => {
