@@ -1,12 +1,19 @@
 # Changelog
 
-## 0.9.8 (unreleased)
+## 0.9.8 (2026-12-15)
 
-- Restore pending handoffs directly in the same checkout. Writable CLI and MCP sessions reconcile the inbox, preserve IDs and verify writes before cleanup. Private decisions, constraints and memory updates can queue too. Use `tagteam sync --status` to inspect storage.
-
-- A filtered test run no longer clears the stale warning for an earlier full suite.
-  TagTeam keeps the latest snapshot for each of the 32 most recent distinct commands.
-  Named claims must match the full command, including flags and arguments, ignoring only outer whitespace.
+- **Handoffs queued in a sandbox are restored in the same checkout.** When a session can't write tagteam's data folder
+  (Codex Work mode in the ChatGPT app), its handoff waits in a git-ignored folder in the repo. The next CLI or MCP
+  session that can write imports it, keeps its ID, and checks the write before removing the queued copy. Private
+  decisions, rules and memory updates can wait there too. `tagteam sync --status` shows where handoffs are stored,
+  what is waiting, and the last import. Verified live: a Codex Work mode → Claude Code → Work mode round trip kept the
+  handoff ID, task and context.
+- **A narrower test run no longer clears the stale warning for the full suite.** tagteam keeps the latest run of each
+  of the 32 most recent distinct test commands, and a handoff's test result is matched to its exact command, flags
+  and arguments included, so `npm test -- calc` can't stand in for `npm test`.
+- **Known issue:** in Work mode the agent still can't see tagteam's MCP tools, and writes to tagteam's data folder fail
+  with EPERM. Use the CLI there (`tagteam resume`, `tagteam capture --json`); saves are queued in the repo and imported
+  as above.
 
 ## 0.9.7 (2026-12-15)
 
