@@ -5,6 +5,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import * as store from './store.js';
 import { gitState } from './git.js';
+import { changedAfterRun } from './testrun.js';
 
 const file = (root) => path.join(store.projectDir(root), 'verification.json');
 
@@ -47,6 +48,11 @@ export function compare(claimed, actual) {
 export function recordVerification(root, h, command, run) {
   const actual = run.couldNotRun ? 'unknown' : run.code === 0 && !run.timedOut ? 'pass' : 'fail';
   const claimed = h.tests?.result ?? 'not_run';
+  const result = compare(claimed, actual);
+  // Same result, but the claim came from a run on older code: a failure may now have a different cause.
+  if (result.ok && claimed === actual && changedAfterRun(root, h)) {
+    result.verdict += ', but the claim came from a run before later edits, so check that it ' + (actual === 'fail' ? 'fails for the reason the handoff gives' : 'covers the changed code');
+  }
   const v = {
     handoff_id: h.id,
     at: new Date().toISOString(),
@@ -56,7 +62,7 @@ export function recordVerification(root, h, command, run) {
     actual,
     ...(run.timedOut ? { note: 'timed out' } : {}),
     head: gitState(root).head,
-    ...compare(claimed, actual),
+    ...result,
   };
   store.writeJson(file(root), v);
   return v;

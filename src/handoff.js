@@ -8,6 +8,7 @@ import { afterCompaction, mentioned } from './compaction.js';
 import { transcriptBelongs } from './transcript.js';
 import { redactDeep } from './redact.js';
 import { readVerification } from './verify.js';
+import { runForClaim, changedAfterRun, staleTestsWarning } from './testrun.js';
 
 const strList = z.array(z.string()).default([]);
 
@@ -161,6 +162,10 @@ export function capture(root, { source = 'auto', reason = 'manual', agent, sessi
     if (reason !== 'save' && source === 'auto' && prev?.source === 'auto' && !prev.shared && sameMessages && sameAssistant && sameSession && same(prev.git, git) &&
       (!transcript_path || prev.transcript_path === transcript_path)) return prev;
     const clean = redactDeep(buildHandoff({ source, reason, agent, session_id, fields, git, recent_user_messages, recent_assistant_message, transcript_path, prev }));
+    if (source !== 'auto' && clean.tests) {
+      const ran = runForClaim(root, clean.tests);
+      if (ran) clean.tests.ran_on = redactDeep(ran);
+    }
     if (!store.historyOn(root)) for (const k of CONVERSATION) delete clean[k];
     if (copy) clean.snapshot = copy;
     else if (source === 'auto' && prev?.snapshot && same(prev.git, git)) clean.snapshot = prev.snapshot;
@@ -406,6 +411,8 @@ export function contextPack(root, { maxChars = HOOK_MAX_CHARS, taskId = process.
       const pass = h.tests?.result === 'pass' ? '\nThe test result below says pass, but it does not cover these.' : '';
       add('pending checks', 1, `## ⚠ Not checked yet — do not treat this work as verified\n${bullets(h.pending_checks.map(checkLine))}${pass}`);
     }
+    const staleTests = h ? staleTestsWarning(root, h) : null;
+    if (staleTests) add('stale test result', 1, `## ⚠ Test result is older than the code\n${staleTests}`);
     if (constraints.length) {
       add('constraints', 1, `## Constraints (do not violate)\n${bullets(constraints.map((c) => c.text + (c.paths?.length ? ` [${c.paths.join(', ')}]` : '')))}`);
     }
@@ -459,6 +466,8 @@ export function statusReport(root) {
   const out = [h ? `Latest handoff: ${h.id} (${h.source}, ${h.reason})` : 'No handoff saved yet.'];
   out.push(drift.length ? `Drift:\n${bullets(drift)}` : h ? 'Drift: none' : '');
   out.push(guard.length ? `Guardrails:\n${bullets(guard.map((g) => `"${g.constraint}" — touched: ${list(g.files)}`))}` : 'Guardrails: ok');
+  const staleTests = h ? staleTestsWarning(root, h) : null;
+  if (staleTests) out.push(`Tests: ${staleTests}`);
   if (h) out.push(gaps.length ? `Completeness (advisory):\n${bullets(gaps)}` : 'Completeness: ok');
   return { text: out.filter(Boolean).join('\n'), ok: !drift.length && !guard.length, gaps };
 }
@@ -548,7 +557,7 @@ export function statusJson(root) {
   const h = store.latestHandoff(root);
   const now = gitState(root);
   return {
-    handoff: h ? { id: h.id, created_at: h.created_at, source: h.source, agent: h.agent, shared: Boolean(h.shared), title: h.task?.title ?? null, next_action: h.next_action ?? null, tests: h.tests?.result ?? null, pending_checks: h.pending_checks ?? [] } : null,
+    handoff: h ? { id: h.id, created_at: h.created_at, source: h.source, agent: h.agent, shared: Boolean(h.shared), title: h.task?.title ?? null, next_action: h.next_action ?? null, tests: h.tests?.result ?? null, tests_stale: Boolean(changedAfterRun(root, h)), pending_checks: h.pending_checks ?? [] } : null,
     drift: h ? computeDrift(root, h, now) : [],
     guardrails: checkGuardrails(store.allConstraints(root), touchedFiles(root, h, now)),
     gaps: handoffGaps(h),

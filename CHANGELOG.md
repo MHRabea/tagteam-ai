@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **A test result older than the code is flagged.** An agent may run the tests, edit more, then save a handoff with
+  the old result, so "fail" can fail for a different reason and "pass" may no longer hold. tagteam's guard hook
+  (Claude Code, Gemini CLI, Antigravity) now notes the code each test run sees. When files changed after the run a
+  handoff's result came from, the next agent, `tt status` and `tt status --json` (`tests_stale`) say so and list the
+  files, and `tt verify` warns when the same result now comes from different code. Codex and other agents without a
+  pre-command hook are not covered yet.
+
 ## 0.9.6 (2026-12-14)
 
 - **OpenCode saves by itself.** `tagteam install opencode` now adds a small OpenCode plugin

@@ -579,6 +579,11 @@ async function main() {
             if (!self && !rule) continue;
             return deny(self ? g.selfDenyMessage(self) : g.shellDenyMessage(t.path, rule));
           }
+          // A test run: remember the code it is about to test, so a later handoff's result can be checked against it.
+          try {
+            const tr = await import('./testrun.js');
+            if (tr.isTestCommand(hook.tool_input?.command, store.latestHandoff(root)?.tests?.command)) tr.recordTestRun(root, hook.tool_input.command);
+          } catch {}
           return;
         }
         const self = g.selfTarget(root, { cwd: hook.cwd, ...hook.tool_input });
@@ -620,6 +625,8 @@ async function main() {
       }
       const secs = Number(opt.timeout ?? 600);
       if (!(secs > 0)) throw new Error('--timeout must be a number of seconds');
+      const { recordTestRun } = await import('./testrun.js');
+      recordTestRun(root, command);
       const v = recordVerification(root, h, command, runTests(root, command, { timeoutMs: secs * 1000 }));
       const mark = v.ok === null ? '?' : v.ok ? '✓' : '✗';
       console.log(`\n${mark} tagteam verify: ${v.verdict}${v.note ? ` (${v.note})` : ''}. The next agent will see this result.`);

@@ -439,6 +439,14 @@ Run this command in the repo? [y/N] y
 ✗ tagteam verify: claimed pass, but the tests FAIL now. The next agent will see this result.
 ```
 
+A result can also be older than the code: the agent runs the tests, edits more, then saves a handoff with the old result. In Claude Code, Gemini CLI and Antigravity, tagteam's hook notes the code each test run sees. When files changed after the run the result came from, the next agent is told so and asked to re-run all of the tests:
+
+```
+## ⚠ Test result is older than the code
+The tests last ran at 2026-12-15T10:42 (`npm test`), and the code changed after that run: test/calc.test.js.
+The "fail" result was not produced by the current code: it may no longer hold, or fail for a different reason.
+```
+
 A pass also only covers what ran. The agent lists checks that still have to run in `pending_checks`, each with the reason it hasn't run, and the next agent sees them first:
 
 ```
