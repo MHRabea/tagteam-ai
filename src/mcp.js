@@ -31,7 +31,9 @@ export async function startMcp(cwd) {
   const repo = (fn) => async (args) => {
     root ??= gitRoot(cwd);
     if (!root) return text(`tagteam works per git repository, and ${cwd} is not inside one. Open the agent in a git repo (or run git init) to save and load handoffs.`);
-    store.ensureProject(root, redact(remoteUrl(root)));
+    if (!store.isRegistered(root)) store.synchronize(root);
+    try { store.ensureProject(root, redact(remoteUrl(root))); }
+    catch (e) { if (!store.homeBlocked(e)) throw e; }
     return fn(args);
   };
 
@@ -66,6 +68,7 @@ export async function startMcp(cwd) {
       },
     },
     repo(async ({ session, limit, skip }) => {
+      store.synchronize(root);
       const files = sessionTranscripts(root, selectedTask);
       if (!files[session - 1]) return text(files.length ? `Only ${files.length} session(s) with a transcript.` : 'No session transcript is known for this repo yet.');
       return text(renderHistory(files[session - 1], { limit, skip }));
@@ -100,7 +103,7 @@ export async function startMcp(cwd) {
     'add_decision',
     { description: 'Record an architecture or design decision and why it was made.', inputSchema: { decision: z.string(), why: z.string().optional() } },
     repo(async (d) => {
-      store.addDecision(root, redactDeep({ date: new Date().toISOString().slice(0, 10), ...d }));
+      if (store.updateProject(root, { decisions: [redactDeep(d)] }).queued) return text(store.QUEUED);
       return text('Decision saved.');
     }),
   );
@@ -117,7 +120,7 @@ export async function startMcp(cwd) {
         store.addSharedConstraint(root, redactDeep(c));
         return text('Shared constraint saved to .tagteam/constraints.json. Commit that file so teammates and CI get it.');
       }
-      store.addConstraint(root, redactDeep(c));
+      if (store.updateProject(root, { constraints: [redactDeep(c)] }).queued) return text(store.QUEUED);
       return text(c.paths?.length
         ? `Constraint saved. Agent edits to ${c.paths.join(', ')} are now blocked, yours included. If this rule is about content rather than keeping agents out of those files, tell the user to run: tagteam constraint list, then tagteam constraint edit <n> --no-paths`
         : 'Constraint saved.');
@@ -132,7 +135,7 @@ export async function startMcp(cwd) {
     },
     repo(async ({ content, mode }) => {
       const clean = redact(content);
-      store.writeMemory(root, mode === 'replace' ? `${clean.trim()}\n` : `${store.readMemory(root).trimEnd()}\n\n${clean.trim()}\n`);
+      if (store.updateProject(root, { mode, content: clean }).queued) return text(store.QUEUED);
       return text('Memory updated.');
     }),
   );
@@ -141,8 +144,8 @@ export async function startMcp(cwd) {
     'list_handoffs',
     { description: 'List recent handoffs (newest first).', inputSchema: { limit: z.number().int().min(1).max(50).default(10) } },
     repo(async ({ limit }) => {
-      const rows = store.listHandoffs(root).slice(0, limit).map((id) => {
-        const h = store.readHandoff(root, id);
+      const rows = store.listSessionHandoffs(root, selectedTask, limit).map((h) => {
+        const id = h.id + (h.queued ? ' (pending sync)' : '');
         return `${id}  ${h.source}  ${h.reason}  ${h.task?.title ?? '-'}`;
       });
       return text(rows.join('\n') || 'No handoffs yet.');
@@ -230,4 +233,10 @@ export async function startMcp(cwd) {
   );
 
   await server.connect(new StdioServerTransport());
+  // Start the transport before touching the checkout. A failed import must
+  // never prevent the server from advertising tools.
+  server.server.oninitialized = () => {
+    root ??= gitRoot(cwd);
+    if (root) store.synchronize(root);
+  };
 }

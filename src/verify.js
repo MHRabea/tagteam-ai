@@ -9,7 +9,7 @@ import { changedAfterRun } from './testrun.js';
 
 const file = (root) => path.join(store.projectDir(root), 'verification.json');
 
-export const readVerification = (root) => store.readJson(file(root), null);
+export const readVerification = (root) => store.viewJson(file(root), null);
 
 // Agents on Windows often write PowerShell ("$env:X = 'y'; npm test"), which cmd.exe cannot run.
 const POWERSHELL = /\$env:|^\s*\$\w+\s*=|\b(Set|Get|Invoke|Remove|New)-[A-Z]\w+/;

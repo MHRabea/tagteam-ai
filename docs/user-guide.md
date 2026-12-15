@@ -294,3 +294,48 @@ tt session select 1 codex
    ```
 
 4. **Launch an available destination using Step 5.** If both agents are unavailable, keep the checkpoint and return later. For multiple interrupted tasks, recover each one with its own task ID. Use separate Git worktrees if those tasks also need independent file changes.
+
+## Desktop MCP and pending handoffs
+
+Open the same physical Git checkout in each client. Use the same task ID and the same local TagTeam home. A clone or a separate worktree has its own queue. No daemon runs and no queue data is uploaded.
+
+### When a desktop session shows zero tools
+
+1. Check the host's tool list. A visible plugin or skill alone does not demonstrate an MCP connection. A normal TagTeam server advertises ten tools even outside a Git checkout.
+2. In the affected shell run the following checks. Compare the paths with your working terminal.
+
+```powershell
+git rev-parse --show-toplevel
+Get-Command tagteam, node
+where.exe tagteam
+tagteam --version
+tagteam sync --status
+```
+
+3. The Codex plugin requests `tagteam mcp` over stdio. A desktop host may inherit a different PATH or working directory. If the client supports custom local MCP commands, use the absolute Node executable and CLI entry shown under `mcp` in the report. Pass the entry as the first argument followed by `mcp`, `--repo` and the absolute checkout path as separate arguments. The server resolves the checkout from `--repo`, then `TAGTEAM_ROOT`, then its working directory. Check the host's startup log for executable lookup errors, initialization timeouts and transport exits. Starting the command alone waits for protocol input.
+4. If the client does not expose the server, use `tagteam resume` in the checkout. Use `tagteam sessions` and `tagteam restore <id>` for exact recovery. Append `--task billing` for a selected task. A handoff can be available even when `tagteam history` has no local transcript. Save explicitly if the host has no hooks.
+
+```powershell
+@{
+  task = @{ title = "Verify pricing" }
+  completed = @("Reviewed retry behavior")
+  next_action = "Run the pricing tests"
+  tests = @{ result = "not_run" }
+} | ConvertTo-Json -Depth 6 | tagteam capture --json --agent codex --task billing
+```
+
+### Check storage and recover a queue
+
+| Command | Effect |
+| --- | --- |
+| `tagteam sync --status` | Checks the selected storage directory with a temporary write and delete. Shows the checkout, fallback state, pending items, errors, last persistence receipt and effective latest ID. Leaves the queue alone. |
+| `tagteam sync --dry-run` | Inspects the queue without importing or probing writes. A null write result means untested. |
+| `tagteam sync` | Retries pending entries, reports the number moved and exits nonzero on sync errors. Add `--json` for compact output. |
+
+**Saved** means the handoff reached the default store. **Pending sync** means the same checkout can use the private copy now. The next writable TagTeam process checks pending work on MCP initialization, context and history access, checkpoint listing, restore or save. A successful import keeps the ID and timestamp. Equal timestamps use the numeric ID suffix. A named task never advances the unnamed latest pointer.
+
+A failed write probe with `EPERM`, `EACCES` or `EROFS` can reflect the host's writable roots. Use a client already authorized to access both locations. No administrator rights or global permission changes are required. For a CLI session you control, you can explicitly include the existing storage folder in that session's writable roots. This does not configure a different desktop host.
+
+**Failed or conflicting entries** stay in place. Compare the checkout, task and home first. Check `git ls-files -- .tagteam/inbox` (expect no output) and `git check-ignore .tagteam/inbox/private.json` (expect the path after setup). If the inbox is tracked, redirected or has a damaged ignore rule, stop and inspect it privately before retrying. Never force-add it or run a cleanup that removes ignored files while saves are pending. Interrupted staging files ending in `.tmp` are not treated as complete handoffs. A stale memory replacement or append stays pending if another agent edited the underlying memory. Reconcile conflicting content before retrying.
+
+Only private updates to decisions, constraints and project memory participate. Explicit team sharing remains separate. Queued entries cannot direct a client to open a local transcript file. Existing stored checkpoints keep their original format. Legacy inbox handoffs without a checkout identifier require a commit available locally. They cannot prove provenance between clones sharing a commit. Upgrade all readers together, since older versions do not understand pending-only reads or standalone metadata updates.

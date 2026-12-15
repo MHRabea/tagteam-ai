@@ -157,7 +157,11 @@ More detail: [step-by-step quick start](docs/quick-start.md) (also `tt guide`).
 
 See the [complete Windows user guide](docs/user-guide.md) for setup, terminal recovery, and switching between Claude Code and Codex in the terminal or desktop apps.
 
-After saving a handoff, run **`tt app codex`** or **`tt app claude`** in the checkout. Add `--task fix-retries` for a named task or `--dry-run` to preview. This requests a new local project draft with the exact saved handoff ID. Check the folder and model in the app, then send. The app controls the model and account. The draft also asks the agent to save a handoff before it stops: Codex in Work mode runs the conversation on ChatGPT's servers, so tagteam's hooks do not fire there and that handoff has no conversation record. Work mode also lets the agent write only inside the project, so tagteam queues the save in `.tagteam/inbox` (ignored by git) and moves it into place the next time tagteam runs outside that sandbox.
+After saving a handoff, run **`tt app codex`** or **`tt app claude`** in the checkout. Add `--task fix-retries` for a named task or `--dry-run` to preview. This requests a new local project draft with the exact saved handoff ID. Check the folder and model in the app, then send. The app controls the model and account. The draft asks for an explicit handoff because a host may have no local hooks or transcript.
+
+**Working in a sandbox?** If writes to the default store are denied, TagTeam saves a private, Git-ignored checkpoint in `.tagteam/inbox`. Continue with `tagteam resume` or `tagteam restore <id>` immediately in the same checkout. The next authorized CLI or MCP access imports pending records and verifies them before cleanup. No background service is needed. Keep the same task ID across sessions.
+
+If the desktop host exposes no MCP tools, use the CLI in the checkout. Run `tagteam sync --status` for diagnostics, `tagteam sync --dry-run` for a read-only check, or `tagteam sync` to retry. See [desktop troubleshooting and recovery](docs/user-guide.md#desktop-mcp-and-pending-handoffs).
 
 Run `tt destination codex desktop` or `tt destination claude desktop` to prefer that app for MCP handoffs in this checkout. Run `tt destination` to see both preferences. Use `terminal` to reset either one. An explicit `continue_in` request such as `{"to":"codex","destination":"desktop"}` overrides the preference. Other profiles and `tt run` still use a terminal.
 

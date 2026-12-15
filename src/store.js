@@ -1,3 +1,6 @@
+import { isDeepStrictEqual as equal } from 'node:util';
+import { inboxDir, enqueue, scan, newer, synchronize, withUpdates, memoryChange } from './inbox.js';
+export { inboxDir, synchronize } from './inbox.js';
 // Local storage under ~/.tagteam/projects/<id>/ (outside the user's repo).
 import fs from 'node:fs';
 import os from 'node:os';
@@ -25,8 +28,16 @@ export function readJson(f, fallback) {
     return JSON.parse(fs.readFileSync(f, 'utf8'));
   } catch (e) {
     if (e.code === 'ENOENT') return fallback;
+    if (homeBlocked(e)) throw e;
     throw new Error(`Cannot read ${f}: ${e.message}`);
   }
+}
+
+// Only read-only views may degrade to missing data. A read-modify-write
+// operation must never turn a permissions error into an empty store.
+export function viewJson(f, fallback, denied = fallback) {
+  try { return readJson(f, fallback); }
+  catch (e) { if (homeBlocked(e)) return denied; throw e; }
 }
 
 // Conversations and account folders are in here, so on a shared computer only this user may open it. (Windows already
@@ -70,7 +81,7 @@ export function ensureProject(root, remote = null) {
   return project;
 }
 
-export function readMemory(root) {
+function storedMemory(root) {
   try {
     return fs.readFileSync(file(root, 'memory.md'), 'utf8');
   } catch (e) {
@@ -80,10 +91,10 @@ export function readMemory(root) {
 }
 export const writeMemory = (root, content) => writeFile(file(root, 'memory.md'), content);
 
-export const readConstraints = (root) => readJson(file(root, 'constraints.json'), []);
+const storedConstraints = (root) => readJson(file(root, 'constraints.json'), []);
 export function addConstraint(root, c) {
   return withLock(root, () => {
-    const { list, changed } = mergeRule(readConstraints(root), c);
+    const { list, changed } = mergeRule(storedConstraints(root), c);
     if (changed) writeJson(file(root, 'constraints.json'), list);
     return list;
   });
@@ -136,7 +147,7 @@ export function handoffDestination(root, to, host = hostApp()) {
 }
 
 // `tt history off`: nothing of what was said in a session is saved or handed to the next agent in this repo.
-export const historyOn = (root) => readSettings(root).history !== false;
+export const historyOn = root => viewJson(settingsFile(root), {}, { history: false }).history !== false;
 
 // Shared (repo) rules first, then local ones; a local rule that duplicates a shared one is dropped (see rules.js).
 export function allConstraints(root) {
@@ -179,7 +190,7 @@ export function dedupeConstraints(root) {
   });
 }
 
-export const readDecisions = (root) => readJson(file(root, 'decisions.json'), []);
+const storedDecisions = (root) => readJson(file(root, 'decisions.json'), []);
 // Delete decision number n (as `tagteam decision list` numbers them, from 1). Returns the removed decision.
 export function removeDecision(root, n) {
   return withLock(root, () => {
@@ -193,7 +204,7 @@ export function removeDecision(root, n) {
 
 export function addDecision(root, d) {
   return withLock(root, () => {
-    const list = readDecisions(root);
+    const list = storedDecisions(root);
     list.push(d);
     writeJson(file(root, 'decisions.json'), list);
     return list;
@@ -228,7 +239,13 @@ export function withLock(root, fn) {
       if (e.code !== 'EEXIST') throw e;
       // A crashed process leaves its lock behind; saves take milliseconds, so an old lock is stale.
       try {
-        if (Date.now() - fs.statSync(lock).mtimeMs > LOCK_STALE_MS) fs.rmSync(lock, { force: true });
+        if (Date.now() - fs.statSync(lock).mtimeMs > LOCK_STALE_MS) {
+          const owner = Number(fs.readFileSync(lock, 'utf8'));
+          if (Number.isSafeInteger(owner) && owner > 0) {
+            try { process.kill(owner, 0); }
+            catch (err) { if (err.code === 'ESRCH') fs.rmSync(lock, { force: true }); }
+          } else fs.rmSync(lock, { force: true });
+        }
       } catch {}
       if (Date.now() > deadline) throw new Error(`Timed out waiting for ${lock}. Delete it if no tagteam process is running.`);
       sleep(25 + Math.random() * 50);
@@ -264,79 +281,123 @@ export function localTimestamp(timestamp) {
 }
 
 export function saveHandoff(root, h) {
+  if (!/^[\w-]+$/.test(h.id)) throw new Error('Invalid checkpoint ID');
+  // Timestamp IDs use odd positions here and even positions in the inbox.
+  // Both stores can publish concurrently without a common writable lock.
+  const timestamp = h.id === h.created_at.replace(/[:.]/g, '-');
   let id = h.id;
-  for (let n = 2; fs.existsSync(file(root, 'handoffs', `${id}.json`)); n++) id = `${h.id}-${n}`;
+  const occupied = key => fs.existsSync(file(root, 'handoffs', key + '.json')) ||
+    fs.existsSync(path.join(inboxDir(root), key + '.json')) ||
+    fs.existsSync(path.join(inboxDir(root), key + '.json.tmp'));
+  for (let n = 1; occupied(id) || (timestamp && occupied(h.id + '-' + (n + 1))); ) {
+    n += timestamp ? 2 : 1;
+    id = h.id + '-' + n;
+  }
   const out = { ...h, id, schema: SCHEMA, saved_local_at: localTimestamp(h.created_at) };
-  writeJson(file(root, 'handoffs', `${id}.json`), out);
-  if (!out.task_id) writeJson(file(root, 'latest.json'), out);
+  try {
+    writeJson(file(root, 'handoffs', id + '.json'), out);
+    if (!out.task_id && newer(out, readJson(file(root, 'latest.json'), null))) writeJson(file(root, 'latest.json'), out);
+  } catch (e) {
+    if (homeBlocked(e)) e.checkpoint = out;
+    throw e;
+  }
   // Team mode: agent and summarizer handoffs are also written to .tagteam/handoff.json.
   if (!out.task_id && out.source !== 'auto' && readSettings(root).share) writeSharedHandoff(root, out);
   return out;
 }
 
-// --- Inbox -------------------------------------------------------------------
-// Some sandboxes (Codex Work mode in the ChatGPT desktop app) let an agent write only inside the project. A save that
-// cannot reach tagteam's data folder goes to .tagteam/inbox in the repo instead, and the next tagteam run that can
-// write moves it into place. The inbox has its own .gitignore, so git never lists it.
-export const QUEUED = "tagteam's data folder is not writable here (likely a sandbox), so it is queued in .tagteam/inbox in this repo. git ignores that folder, and tagteam moves the handoff into place the next time it runs outside the sandbox. Do not save it anywhere else.";
-export const inboxDir = (root) => path.join(root, '.tagteam', 'inbox');
-export const homeBlocked = (e) => ['EPERM', 'EACCES', 'EROFS'].includes(e?.code) &&
-  (!e.path || path.resolve(e.path).startsWith(path.resolve(home())));
-
-export function queueHandoff(root, h, extra = {}) {
-  const dir = inboxDir(root);
-  fs.mkdirSync(dir, { recursive: true });
-  const ignore = path.join(dir, '.gitignore');
-  if (!fs.existsSync(ignore)) fs.writeFileSync(ignore, '*\n');
-  const f = path.join(dir, `${h.id}.json`);
-  const tmp = `${f}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify({ handoff: h, ...extra }, null, 2) + '\n');
-  fs.renameSync(tmp, f);
-  return { ...h, queued: true };
+export const QUEUED = 'Pending synchronization: queued in .tagteam/inbox (Git-ignored). Available here now. The next writable TagTeam process can sync it.';
+export const homeBlocked = e => ['EPERM', 'EACCES', 'EROFS'].includes(e?.code) &&
+  (!e.path || path.resolve(e.path) === path.resolve(home()) || path.resolve(e.path).startsWith(path.resolve(home()) + path.sep));
+export const queueHandoff = (root, handoff, extra = {}, retry = false) => enqueue(root, { ...extra, handoff }, retry);
+export const importInbox = root => synchronize(root).moved;
+// One coherent pending view per synchronous context/history read.
+const views = new Map();
+export function withView(root, fn) {
+  if (views.has(root) || !fs.existsSync(inboxDir(root))) return fn();
+  views.set(root, pending(root));
+  try { return fn(); } finally { views.delete(root); }
+}
+const pending = root => {
+  if (views.has(root)) return views.get(root);
+  if (!fs.existsSync(inboxDir(root))) return [];
+  synchronize(root);
+  return scan(root).entries;
+};
+const asPending = q => ({ ...migrate(q.handoff), queued: true });
+export function localHandoff(root, sync = true) {
+  const entries = sync ? pending(root) : scan(root).entries;
+  let latest = migrate(viewJson(file(root, 'latest.json'), null));
+  for (const q of entries) if (q.handoff && !q.handoff.task_id && newer(q.handoff, latest)) latest = asPending(q);
+  return latest;
 }
 
-// Move queued handoffs into tagteam's data folder. Returns how many moved; leaves them queued if it still can't write.
-let importing = false;
-export function importInbox(root) {
-  const dir = inboxDir(root);
-  if (importing || !fs.existsSync(dir)) return 0;
-  importing = true;
-  let moved = 0;
+// Called under the project lock. Unlike a new save, replay never renames an
+// existing checkpoint, publishes a team copy or rewinds the latest pointer.
+export function persistQueued(root, h) {
+  const out = { ...migrate(h), saved_local_at: localTimestamp(h.created_at) };
+  const dest = file(root, 'handoffs', h.id + '.json');
+  if (!fs.existsSync(dest)) writeJson(dest, out);
+  const persisted = readJson(dest, null);
+  // A denied latest-pointer update can leave a complete, private record.
+  // Compare only after dropping its local transcript path and display time.
+  const { transcript_path, saved_local_at, ...existing } = persisted ?? {};
+  if (!equal(existing, migrate(h))) throw new Error('Checkpoint ID collision');
+  const pointer = file(root, 'latest.json');
+  if (!h.task_id && newer(out, readJson(pointer, null))) {
+    writeJson(pointer, persisted);
+    if (!equal(readJson(pointer, null), persisted)) throw new Error('Latest checkpoint verification failed');
+  }
+}
+
+const stored = root => ({ constraints: storedConstraints(root), decisions: storedDecisions(root), memory: storedMemory(root) });
+function effective(root) {
+  const entries = pending(root);
+  let base;
+  try { base = stored(root); }
+  catch (e) {
+    if (!homeBlocked(e)) throw e;
+    base = { constraints: viewJson(file(root, 'constraints.json'), []), decisions: viewJson(file(root, 'decisions.json'), []), memory: '' };
+  }
+  if (entries.length && !base.memory && !isRegistered(root)) base.memory = MEMORY_TEMPLATE;
+  return entries.reduce(withUpdates, base);
+}
+export const readConstraints = root => effective(root).constraints;
+export const readDecisions = root => effective(root).decisions;
+export const readMemory = root => effective(root).memory;
+
+export function persistUpdates(root, q) {
+  const before = stored(root);
+  const after = withUpdates(before, q);
+  if (after.conflict) throw new Error('Pending memory conflicts with current memory');
+  for (const key of ['decisions', 'constraints']) {
+    if (!equal(before[key], after[key])) writeJson(file(root, key + '.json'), after[key]);
+  }
+  if (before.memory !== after.memory) writeMemory(root, after.memory);
+  if (!equal(stored(root), after)) throw new Error('Project update verification failed');
+}
+
+export function updateProject(root, { decisions = [], constraints = [], content, mode } = {}) {
+  function prepare() {
+    const update = { decisions, constraints, created_at: new Date().toISOString() };
+    if (content !== undefined) {
+      const before = readMemory(root) || (!isRegistered(root) ? MEMORY_TEMPLATE : '');
+      update.memory = memoryChange(before, content.trim() + '\n', mode !== 'replace');
+    }
+    return update;
+  }
+  synchronize(root);
   try {
-    const names = fs.readdirSync(dir).filter((n) => /^[\w-]+\.json$/.test(n)).sort();
-    for (const n of names) {
-      const f = path.join(dir, n);
-      const q = readJson(f, null);
-      const h = q?.handoff;
-      if (!h || typeof h.id !== 'string' || !/^[\w-]+$/.test(h.id) || typeof h.created_at !== 'string') {
-        fs.renameSync(f, `${f}.invalid`);
-        continue;
-      }
-      ensureProject(root, q.remote ?? null);
-      withLock(root, () => {
-        const { queued, ...clean } = migrate(h);
-        saveHandoff(root, clean);
-        const date = clean.created_at.slice(0, 10);
-        for (const d of q.decisions ?? []) addDecision(root, { date, ...d });
-        for (const c of q.constraints ?? []) addConstraint(root, c);
-      });
-      fs.rmSync(f, { force: true });
-      moved++;
-    }
-    if (!fs.readdirSync(dir).some((n) => n !== '.gitignore')) {
-      fs.rmSync(dir, { recursive: true, force: true });
-      const parent = path.dirname(dir);
-      if (!fs.readdirSync(parent).length) fs.rmdirSync(parent);
-    }
+    return withLock(root, () => {
+      ensureProject(root);
+      persistUpdates(root, prepare());
+      return { queued: false };
+    });
   } catch (e) {
     if (!homeBlocked(e)) throw e;
-  } finally {
-    importing = false;
+    return enqueue(root, prepare());
   }
-  return moved;
 }
-
-export const localHandoff = (root) => (importInbox(root), migrate(readJson(file(root, 'latest.json'), null)));
 
 export function validateTaskId(id) {
   if (typeof id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(id)) {
@@ -353,13 +414,16 @@ export function bindSession(root, sessionId, taskId) {
 }
 
 export function sessionTask(root, sessionId) {
-  if (typeof sessionId === 'string' && sessionId) return readJson(sessionFile(root, sessionId), null)?.task_id;
+  if (typeof sessionId === 'string' && sessionId) return viewJson(sessionFile(root, sessionId), null)?.task_id;
 }
 
 // The newest of this machine's latest handoff and the repo's shared one (a teammate's, after a pull).
 export function latestHandoff(root, taskId = process.env.TAGTEAM_TASK) {
   if (taskId !== undefined) validateTaskId(taskId);
-  importInbox(root);
+  return withView(root, () => latestInView(root, taskId));
+}
+
+function latestInView(root, taskId) {
   let local;
   if (taskId === undefined) local = localHandoff(root);
   else {
@@ -381,24 +445,29 @@ export function latestHandoff(root, taskId = process.env.TAGTEAM_TASK) {
 
 export function readHandoff(root, id) {
   if (!/^[\w-]+$/.test(id)) throw new Error(`Invalid handoff id: ${id}`);
-  return migrate(readJson(file(root, 'handoffs', `${id}.json`), null));
+  const q = (views.has(root) || fs.existsSync(path.join(inboxDir(root), id + '.json'))) && pending(root).find(x => x.handoff?.id === id);
+  return q ? asPending(q) : migrate(viewJson(file(root, 'handoffs', id + '.json'), null));
 }
 
 // Newest first. Ids are ISO timestamps, so name order is time order.
 export function listHandoffs(root) {
-  importInbox(root);
+  const ids = pending(root).filter(q => q.handoff).map(q => q.id);
   let names;
   try {
     names = fs.readdirSync(file(root, 'handoffs'));
   } catch (e) {
-    if (e.code === 'ENOENT') return [];
-    throw e;
+    if (e.code !== 'ENOENT' && !homeBlocked(e)) throw e;
+    names = [];
   }
-  return names.filter((n) => n.endsWith('.json')).map((n) => n.slice(0, -5))
+  return [...new Set([...ids, ...names.filter((n) => n.endsWith('.json')).map((n) => n.slice(0, -5))])]
     .sort((a, b) => b.localeCompare(a, 'en', { numeric: true }));
 }
 
 export function listSessionHandoffs(root, taskId, limit = Infinity) {
+  return withView(root, () => sessionRows(root, taskId, limit));
+}
+
+function sessionRows(root, taskId, limit) {
   const matches = [];
   for (const id of listHandoffs(root)) {
     const handoff = readHandoff(root, id);

@@ -1,6 +1,6 @@
 // Handoff model: capture, drift + guardrail checks, and the context pack rendered for agents.
 import fs from 'node:fs';
-import { z } from 'zod';
+export { handoffFields, HandoffInput } from './handoff-schema.js';
 import * as store from './store.js';
 import { gitState, isAncestor, commitsSince, filesChangedSince, filesChangedInRange, snapshot, tryGit } from './git.js';
 import { sessionTranscripts, stoppedAt, transcriptOf } from './history.js';
@@ -9,46 +9,6 @@ import { transcriptBelongs } from './transcript.js';
 import { redactDeep } from './redact.js';
 import { readVerification } from './verify.js';
 import { runForClaim, changedAfterRun, staleTestsWarning } from './testrun.js';
-
-const strList = z.array(z.string()).default([]);
-
-// Raw zod shape: reused as the MCP save_handoff input schema.
-export const handoffFields = {
-  task: z
-    .object({ title: z.string(), goal: z.string().optional(), acceptance: strList })
-    .describe('The task being worked on'),
-  completed: strList.describe('Concrete steps finished in this session'),
-  in_progress: strList.describe('Work started but not finished'),
-  next_action: z.string().describe('The single next concrete step, specific enough to start without re-reading the session'),
-  known_issues: strList.describe('Failing tests, errors, open questions'),
-  evidence: z.array(z.object({
-    check: z.string(),
-    status: z.enum(['verified', 'failed', 'unverified']),
-    checked_at: z.string().optional(),
-    reference: z.string().optional(),
-    notes: z.string().optional(),
-  })).optional().describe('Observed results with dates and references. Mark inconclusive checks unverified.'),
-  tests: z
-    .object({
-      command: z.string().optional().describe('The exact test command, runnable from the repo root (e.g. "npm test"); avoid shell-specific setup such as $env: or export'),
-      result: z.enum(['pass', 'fail', 'not_run']),
-      notes: z.string().optional(),
-    })
-    .optional(),
-  pending_checks: z
-    .array(z.object({ check: z.string(), why: z.string().optional() }))
-    .default([])
-    .describe('Checks that still need to run before this work can be trusted (e.g. "refund path against the payment sandbox"), each with why it has not run. List them even when other tests pass'),
-  decisions: z
-    .array(z.object({ decision: z.string(), why: z.string().optional() }))
-    .default([])
-    .describe('New architecture or design decisions made this session'),
-  constraints: z
-    .array(z.object({ text: z.string(), paths: z.array(z.string()).optional() }))
-    .default([])
-    .describe('New user rules that must not be broken; paths are globs the rule protects'),
-};
-export const HandoffInput = z.object(handoffFields);
 
 const AGENT_KEYS = ['task', 'completed', 'in_progress', 'next_action', 'known_issues', 'tests', 'pending_checks', 'evidence'];
 
@@ -120,25 +80,19 @@ export function buildHandoff({ source, reason, agent, session_id, fields, git, r
 export function capture(root, { source = 'auto', reason = 'manual', agent, session_id, fields, recent_user_messages, recent_assistant_message, submittedPrompt, transcript_path, taskId = process.env.TAGTEAM_TASK } = {}) {
   const copy = source !== 'auto' || HANDOVER.has(reason) ? snapshot(root) : null;
   const git = gitState(root); // outside the lock: git can take a while on big repos
+
+  let started = false;
   try {
-    return captureLocked();
-  } catch (e) {
-    if (!store.homeBlocked(e)) throw e;
-    // tagteam's data folder is not writable here (a sandbox): queue the handoff in the repo for the next run.
-    let prev = null;
-    try {
-      prev = store.latestHandoff(root, taskId);
-    } catch {}
-    const clean = redactDeep(buildHandoff({ source, reason, agent, session_id, fields, git, recent_user_messages, recent_assistant_message, transcript_path, prev }));
-    if (taskId !== undefined) clean.task_id = taskId;
-    if (copy) clean.snapshot = copy;
-    return store.queueHandoff(root, clean, {
-      decisions: redactDeep(fields?.decisions ?? []),
-      constraints: redactDeep(fields?.constraints ?? []),
+    return store.withLock(root, () => {
+      started = true;
+      return buildAndSave(false);
     });
+  } catch (e) {
+    if (started || !store.homeBlocked(e)) throw e;
+    return buildAndSave(true);
   }
-  function captureLocked() {
-  return store.withLock(root, () => {
+
+  function buildAndSave(queue) {
     const prev = store.latestHandoff(root, taskId);
     transcript_path ??= liveTranscript(prev);
     if (source === 'auto' && session_id && prev?.session_id === session_id) {
@@ -173,12 +127,19 @@ export function capture(root, { source = 'auto', reason = 'manual', agent, sessi
       clean.task_id = taskId;
       if (clean.evidence === undefined && prev?.evidence) clean.evidence = prev.evidence;
     }
-    const saved = store.saveHandoff(root, clean);
-    const date = clean.created_at.slice(0, 10);
-    for (const d of fields?.decisions ?? []) store.addDecision(root, redactDeep({ date, ...d }));
-    for (const c of fields?.constraints ?? []) store.addConstraint(root, redactDeep(c));
-    return saved;
-  });
+    const extra = { decisions: fields?.decisions ?? [], constraints: fields?.constraints ?? [] };
+    if (queue) return store.queueHandoff(root, clean, extra);
+    let saved;
+    try {
+      saved = store.saveHandoff(root, clean);
+      const date = clean.created_at.slice(0, 10);
+      for (const d of extra.decisions) store.addDecision(root, redactDeep({ date, ...d }));
+      for (const c of extra.constraints) store.addConstraint(root, redactDeep(c));
+      return saved;
+    } catch (e) {
+      if (!store.homeBlocked(e)) throw e;
+      return store.queueHandoff(root, saved ?? e.checkpoint ?? clean, extra, true);
+    }
   }
 }
 
@@ -366,7 +327,7 @@ export const handoffTime = (handoff) => handoff.saved_local_at ?? store.localTim
 
 export function handoffReceipt(root, handoff) {
   const title = (handoff.task?.title ?? 'Local checkpoint').replace(/\s+/g, ' ').trim();
-  return `${handoff.id} | ${handoffTime(handoff)} | ${root} | ${handoff.task_id ?? '(unnamed)'} | ${title}`;
+  return `${handoff.id} | ${handoffTime(handoff)} | ${root} | ${handoff.task_id ?? '(unnamed)'} | ${title}${handoff.queued ? ' (pending sync)' : ''}`;
 }
 
 // sessionStart (ms): when the asking session began. A handoff saved since then (a hook checkpoint mid-turn, or the
@@ -374,7 +335,11 @@ export function handoffReceipt(root, handoff) {
 // compacted: the pack is for a session that just compacted its context ({ transcript } from the hook, if known; later:
 // the summary can be checked on the next prompt). It is the same session going on, so it gets what it had before
 // compaction instead of "where the last session stopped". Sets compacted.checkLater and compacted.file.
-export function contextPack(root, { maxChars = HOOK_MAX_CHARS, taskId = process.env.TAGTEAM_TASK, handoff, sessionStart, compacted } = {}) {
+export function contextPack(root, options) {
+  return store.withView(root, () => renderContext(root, options));
+}
+
+function renderContext(root, { maxChars = HOOK_MAX_CHARS, taskId = process.env.TAGTEAM_TASK, handoff, sessionStart, compacted } = {}) {
   let h = handoff ?? store.latestHandoff(root, taskId);
   if (h && !store.historyOn(root)) h = Object.fromEntries(Object.entries(h).filter(([k]) => !CONVERSATION.includes(k)));
   if (handoff) taskId = handoff.task_id;
