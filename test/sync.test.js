@@ -195,6 +195,21 @@ test('legacy 0.9.7 envelope, corrupt sibling and interrupted temp file', () => {
   assert.deepEqual(store.listHandoffs(root), [h.id]);
 });
 
+// Found in CI (Windows, Node 20): two saves created the inbox at once, and the second read .gitignore between the
+// first one's create and write. It is now written whole and renamed into place; an empty one is still refused.
+test('the inbox .gitignore is never left empty or half-made', () => {
+  const root = makeRepo();
+  store.queueHandoff(root, handoff(root, 'one'));
+  const dir = store.inboxDir(root);
+  assert.equal(fs.readFileSync(path.join(dir, '.gitignore'), 'utf8'), '*\n');
+  assert.deepEqual(fs.readdirSync(dir).filter(n => n.startsWith('.gitignore')), ['.gitignore']);
+  store.queueHandoff(root, handoff(root, 'two'));
+  assert.deepEqual(fs.readdirSync(dir).filter(n => n.startsWith('.gitignore')), ['.gitignore']);
+  const other = makeRepo();
+  write(other, '.tagteam/inbox/.gitignore', '');
+  assert.throws(() => store.queueHandoff(other, handoff(other, 'x')), /Git-ignored/);
+});
+
 test('refuses tracked inbox, unsafe ignore and redirected directory', t => {
   const root = makeRepo();
   const h = handoff(root, 'private');

@@ -44,6 +44,17 @@ function plain(f, directory = false) {
   return Boolean(st);
 }
 
+// Windows briefly refuses to open a file another process is renaming into place.
+function readIgnore(f) {
+  for (let i = 0; ; i++) {
+    try { return fs.readFileSync(f, 'utf8'); }
+    catch (e) {
+      if (i >= 5 || !['EPERM', 'EBUSY', 'EACCES'].includes(e.code)) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    }
+  }
+}
+
 function safeDir(root, create = false) {
   const dir = inboxDir(root);
   for (const p of [path.dirname(dir), dir]) {
@@ -56,10 +67,15 @@ function safeDir(root, create = false) {
   const ignore = path.join(dir, '.gitignore');
   if (!plain(ignore)) {
     if (!create) return false;
-    try { fs.writeFileSync(ignore, '*\n', { flag: 'wx', mode: 0o600 }); }
-    catch (e) { if (e.code !== 'EEXIST') throw e; }
+    // Written whole, then renamed into place: a concurrent process must never see an empty .gitignore (found in CI:
+    // the second of two saves read it between create and write, and refused the inbox).
+    const tmp = `${ignore}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, '*\n', { mode: 0o600 });
+    try { if (!plain(ignore)) fs.renameSync(tmp, ignore); }
+    catch (e) { if (!['EEXIST', 'EPERM', 'EACCES', 'EBUSY'].includes(e.code) || !plain(ignore)) throw e; }
+    finally { fs.rmSync(tmp, { force: true }); }
   }
-  if (!plain(ignore) || fs.readFileSync(ignore, 'utf8').trim() !== '*' ||
+  if (!plain(ignore) || readIgnore(ignore).trim() !== '*' ||
       tryGit(root, 'check-ignore', '--', '.tagteam/inbox/private.json') === null)
     throw new Error('Inbox must be Git-ignored');
   return true;
