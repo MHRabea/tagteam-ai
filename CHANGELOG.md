@@ -11,6 +11,8 @@
 - **A narrower test run no longer clears the stale warning for the full suite.** tagteam keeps the latest run of each
   of the 32 most recent distinct test commands, and a handoff's test result is matched to its exact command, flags
   and arguments included, so `npm test -- calc` can't stand in for `npm test`.
+- **Two saves starting the in-repo queue at once no longer clash.** On Windows the second could read the queue's
+  `.gitignore` before the first finished writing it, and refuse to save. It is now written whole and renamed into place.
 - **Known issue:** in Work mode the agent still can't see tagteam's MCP tools, and writes to tagteam's data folder fail
   with EPERM. Use the CLI there (`tagteam resume`, `tagteam capture --json`); saves are queued in the repo and imported
   as above.
