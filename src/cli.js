@@ -86,6 +86,7 @@ Usage:
                                         then report files changed, rule hits, scope and your tests (exit 2 on problems)
   tagteam delegate status <id>          Show the result of a delegation
   tagteam mcp                           Start the MCP server (stdio)
+  tagteam sync [--status|--dry-run] [--json]  Sync pending checkpoints or inspect storage
   tagteam doctor                        Check node, git, agents, keys and the repo (exit 1 on problems)
   tagteam --version                     Print the installed version
 
@@ -130,6 +131,7 @@ try {
       yes: { type: 'boolean', short: 'y' },
       timeout: { type: 'string' },
       base: { type: 'string' },
+      status: { type: 'boolean' },
       'dry-run': { type: 'boolean' },
       plugin: { type: 'boolean' },
       repo: { type: 'string' },
@@ -226,7 +228,11 @@ function selectHandoff(root, selection, taskId = process.env.TAGTEAM_TASK) {
     if (!Number.isSafeInteger(position) || position < 1) throw new Error('Choose a positive number from tagteam session list.');
     return store.listSessionHandoffs(root, taskId, position)[position - 1];
   }
-  return store.readHandoff(root, selection) ?? store.listSessionHandoffs(root, taskId ?? selection)
+  const exact = store.readHandoff(root, selection);
+  // An explicit checkpoint keeps its original task even when --task names
+  // a destination. A launcher-bound session must stay on its own task.
+  if (exact && inheritedTask && exact.task_id !== inheritedTask) throw new Error('Handoff belongs to a different task.');
+  return exact ?? store.listSessionHandoffs(root, taskId ?? selection)
     .find((handoff) => handoff.task_id === selection);
 }
 
@@ -419,7 +425,7 @@ async function main() {
       const h = capture(root, { reason: cmd, taskId, session_id: opt.session ?? previous?.session_id, recent_user_messages: messages });
       if (importing) store.bindSession(root, opt.session, taskId);
       const detail = importing ? ` with ${messages.length} recent user messages` : ' from local Git state and existing handoff context';
-      return console.log(`Saved handoff ${h.id}${taskId ? ` for "${taskId}"` : ''}${detail}.`);
+      return console.log(`Saved handoff ${h.id}${taskId ? ` for "${taskId}"` : ''}${detail}.${h.queued ? ' ' + store.QUEUED : ''}`);
     }
 
     case 'capture': {
@@ -485,7 +491,8 @@ async function main() {
       const hook = opt.hook ? normaliseHook(parseJson((await readStdin()) || '{}', 'hook')) : {};
       const root = opt.hook ? gitRoot(hook.cwd || process.cwd()) : requireRoot();
       if (root && pluginDefers(root)) return;
-      if (!root || !store.isRegistered(root)) {
+      if (root) store.synchronize(root);
+      if (!root || (!store.isRegistered(root) && !store.listHandoffs(root).length)) {
         if (!opt.hook) console.log('Project not registered. Run `tagteam init`.');
         return;
       }
@@ -519,6 +526,7 @@ async function main() {
 
     case 'history': {
       const root = requireRoot();
+      store.synchronize(root);
       if (['on', 'off'].includes(args[0])) {
         register(root);
         store.writeSettings(root, { history: args[0] === 'on' });
@@ -740,7 +748,7 @@ async function main() {
         const title = (h.task?.title ?? 'Local checkpoint').replace(/\s+/g, ' ').trim();
         const label = h.task_id ? `${h.task_id} — ${title}` : title;
         const receipt = opt.details ? handoffReceipt(root, h) : `${handoffTime(h)} | ${label}${opt.all ? ` | ${root}` : ''}`;
-        console.log(`[${position}] ${receipt}${short ? ` | Next: ${short}` : ''}${opt.details && h.session_id ? ` | session ${h.session_id}` : ''}`);
+        console.log(`[${position}] ${receipt}${h.queued ? ' (pending sync)' : ''}${short ? ` | Next: ${short}` : ''}${opt.details && h.session_id ? ` | session ${h.session_id}` : ''}`);
       }
       return;
     }
@@ -748,6 +756,7 @@ async function main() {
     case 'restore': {
       const root = requireRoot();
       const launching = args[1] && (command === 'checkpoint' || command === 'session' || command === 'select');
+      store.synchronize(root);
       const handoff = selectHandoff(root, args[0], launching && opt.task ? inheritedTask ?? null : process.env.TAGTEAM_TASK);
       if (!handoff) throw new Error('Handoff not found in this checkout. Run tagteam sessions --all to find its checkout.');
       if (launching) {
@@ -848,7 +857,7 @@ async function main() {
       const paths = parsePaths();
       const c = { text: redact(sub), ...(paths?.length ? { paths } : {}), ...(opt['warn-only'] ? { enforce: 'warn' } : {}) };
       if (opt.shared) store.addSharedConstraint(root, c);
-      else store.addConstraint(root, c);
+      else if (store.updateProject(root, { constraints: [c] }).queued) return console.log(store.QUEUED);
       console.log(opt.shared ? `Shared constraint saved to ${store.sharedConstraintsFile(root)}. Commit it so teammates and CI (tagteam check) get it.` : 'Constraint saved.');
       if (c.paths && c.enforce !== 'warn') {
         console.log(`Agents are now blocked from editing ${c.paths.join(', ')}. If the rule is about what goes into those files rather than keeping agents out of them, drop the paths: tagteam constraint list, then tagteam constraint edit <n> --no-paths`);
@@ -874,8 +883,13 @@ async function main() {
       }
       if (!args[0]) throw new Error('Usage: tagteam decision "<text>" [--why "..."] | list | remove <n>');
       register(root);
-      store.addDecision(root, { date: new Date().toISOString().slice(0, 10), decision: redact(args[0]), ...(opt.why ? { why: redact(opt.why) } : {}) });
+      if (store.updateProject(root, { decisions: [{ decision: redact(args[0]), ...(opt.why ? { why: redact(opt.why) } : {}) }] }).queued) return console.log(store.QUEUED);
       return console.log('Decision saved.');
+    }
+
+    case 'sync': {
+      const { reportSync } = await import('./sync.js');
+      return reportSync(requireRoot(), opt);
     }
 
     case 'doctor': {

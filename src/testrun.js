@@ -3,12 +3,22 @@
 // The guard hook sees every shell command before it runs, so a test command records the git state it is about to
 // test; a handoff saved later carries that state (tests.ran_on) and is flagged when the code changed after the run.
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import * as store from './store.js';
 import { gitState, tryGit } from './git.js';
 
 const file = (root) => path.join(store.projectDir(root), 'test-run.json');
 
-export const readTestRun = (root) => store.readJson(file(root), null);
+// Keep the latest run at the top level for 0.9.7 readers. Index older snapshots
+// by digest so we don't retain a history of raw shell arguments.
+const commandKey = (command) => createHash('sha256').update(command.trim()).digest('hex');
+const MAX_PREVIOUS = 31;
+const snapshot = ({ at, head, diff_hash, dirty_files }) => ({ at, head, diff_hash, dirty_files });
+
+export function readTestRun(root) {
+  const run = store.viewJson(file(root), null);
+  return run && { command: run.command, ...snapshot(run) };
+}
 
 // Common test runners, matched where a command starts (so `cat jest.config.js` is not a test run). A command that
 // contains the handoff's own test command counts too.
@@ -32,20 +42,27 @@ export function isTestCommand(command, known) {
 // Called just before the command runs, so the state recorded is the state the tests see.
 export function recordTestRun(root, command, git = gitState(root)) {
   if (!store.isRegistered(root)) return null;
-  const run = { command: norm(command), at: new Date().toISOString(), head: git.head, diff_hash: git.diff_hash, dirty_files: git.dirty_files };
-  store.writeJson(file(root), run);
-  return run;
+  // Unlike detection, matching must preserve quoted whitespace, filters and shell operators.
+  const run = { command: command.trim(), ...snapshot(git), at: new Date().toISOString() };
+  return store.withLock(root, () => {
+    const last = store.readJson(file(root), null);
+    const previous = new Map(Object.entries(last?.previous ?? {}));
+    if (last?.command) previous.set(commandKey(last.command), snapshot(last));
+    previous.delete(commandKey(run.command));
+    store.writeJson(file(root), { ...run, previous: Object.fromEntries([...previous].slice(-MAX_PREVIOUS)) });
+    return run;
+  });
 }
 
 // The run an agent's test claim rests on: the last one tagteam saw, when it ran the handoff's command (or any test
 // command when the handoff names none). null when tagteam saw no such run, so nothing can be said either way.
 export function runForClaim(root, tests) {
   if (!tests || tests.result === 'not_run') return null;
-  const run = readTestRun(root);
+  const run = store.viewJson(file(root), null);
   if (!run) return null;
-  const [a, b] = [norm(run.command), norm(tests.command)];
-  if (b && !a.includes(b) && !b.includes(a)) return null;
-  return { at: run.at, command: run.command, head: run.head, diff_hash: run.diff_hash, dirty_files: run.dirty_files };
+  const command = String(tests.command ?? '').trim() || run.command;
+  const match = command === run.command ? run : run.previous?.[commandKey(command)];
+  return match ? { command, ...snapshot(match) } : null;
 }
 
 const list = (items, max = 8) => items.slice(0, max).join(', ') + (items.length > max ? ` (+${items.length - max} more)` : '');

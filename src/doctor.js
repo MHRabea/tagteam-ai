@@ -31,10 +31,11 @@ export function diagnose(cwd = process.cwd(), deps = {}) {
 
   try {
     fs.mkdirSync(home(), { recursive: true });
-    fs.accessSync(home(), fs.constants.W_OK);
+    const probe = fs.mkdtempSync(path.join(home(), '.doctor-'));
+    fs.rmdirSync(probe);
     add(OK, 'data folder', home());
   } catch (e) {
-    add(FAIL, 'data folder', `${home()} is not writable (${e.code})`);
+    add(FAIL, 'data folder', `${home()} is not writable (${e.code}). Run tagteam sync --status in the checkout to check fallback storage.`);
   }
 
   const backend = keyBackend();

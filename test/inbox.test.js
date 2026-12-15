@@ -66,17 +66,19 @@ test('a save that cannot reach the data folder is queued in the repo, then impor
   const pack = run(['resume'], root, env);
   assert.match(pack, /Added power/);
   assert.match(pack, /Review power/);
-  assert.equal(fs.existsSync(path.join(root, '.tagteam')), false, 'inbox removed');
+  assert.deepEqual(fs.readdirSync(inbox), ['.gitignore'], 'keep the ignore rule in place for concurrent writers');
   assert.match(run(['decision', 'list'], root, env), /Throw TypeError/);
 });
 
-test('an invalid queued file is set aside, not imported', () => {
+test('an invalid queued file is retained, not imported', () => {
   const root = makeRepo();
   const env = { TAGTEAM_HOME: tmp('tagteam-home-') };
   run(['init'], root, env);
   const inbox = path.join(root, '.tagteam', 'inbox');
   fs.mkdirSync(inbox, { recursive: true });
+  fs.writeFileSync(path.join(inbox, '.gitignore'), '*\n');
   fs.writeFileSync(path.join(inbox, 'bad.json'), JSON.stringify({ handoff: { id: '../x', created_at: 'now' } }));
   run(['resume'], root, env);
-  assert.ok(fs.existsSync(path.join(inbox, 'bad.json.invalid')));
+  assert.ok(fs.existsSync(path.join(inbox, 'bad.json')));
+  assert.equal(JSON.parse(run(['sync', '--status', '--json'], root, env)).invalid, 1);
 });

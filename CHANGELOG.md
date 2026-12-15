@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.8 (unreleased)
+
+- Restore pending handoffs directly in the same checkout. Writable CLI and MCP sessions reconcile the inbox, preserve IDs and verify writes before cleanup. Private decisions, constraints and memory updates can queue too. Use `tagteam sync --status` to inspect storage.
+
+- A filtered test run no longer clears the stale warning for an earlier full suite.
+  TagTeam keeps the latest snapshot for each of the 32 most recent distinct commands.
+  Named claims must match the full command, including flags and arguments, ignoring only outer whitespace.
+
 ## 0.9.7 (2026-12-15)
 
 - **A test result older than the code is flagged.** An agent may run the tests, edit more, then save a handoff with

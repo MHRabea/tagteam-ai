@@ -105,7 +105,7 @@ export function snapshot(root) {
     const bytes = untrackedFiles(status).reduce((n, f) => n + (fs.statSync(path.join(root, f), { throwIfNoEntry: false })?.size ?? 0), 0);
     const real = path.resolve(root, git(root, 'rev-parse', '--git-path', 'index'));
     if (fs.existsSync(real)) fs.copyFileSync(real, index);
-    run('add', bytes > SNAPSHOT_MAX_UNTRACKED_BYTES ? '-u' : '-A', '--', '.', ...SECRET_FILES);
+    run('add', bytes > SNAPSHOT_MAX_UNTRACKED_BYTES ? '-u' : '-A', '--', '.', ':(exclude).tagteam/inbox/**', ...SECRET_FILES);
     const tree = run('write-tree');
     if (tree === run('rev-parse', 'HEAD^{tree}')) return null;
     return run('commit-tree', tree, '-p', head, '-m', 'tagteam: uncommitted work at handoff');

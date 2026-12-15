@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { makeRepo, write, commit } from './helpers.js';
 import * as store from '../src/store.js';
 import { capture, contextPack, statusJson, statusReport } from '../src/handoff.js';
-import { isTestCommand, recordTestRun, readTestRun, changedAfterRun } from '../src/testrun.js';
+import { isTestCommand, recordTestRun, readTestRun, runForClaim, changedAfterRun } from '../src/testrun.js';
 import { recordVerification } from '../src/verify.js';
 
 const CLI = fileURLToPath(new URL('../src/cli.js', import.meta.url));
@@ -68,6 +68,48 @@ test('run tests, edit more, hand off: the next agent is told the result is older
   assert.match(pack, /"fail" result was not produced by the current code/);
   assert.equal(statusJson(root).handoff.tests_stale, true);
   assert.match(statusReport(root).text, /Tests: The tests last ran/);
+});
+
+test('a passing login-only pytest run cannot refresh the earlier full suite after a pricing edit', () => {
+  const root = repo();
+  write(root, 'pricing.py', 'price = 10\n');
+  write(root, 'tests/test_pricing.py', 'from pricing import price\ndef test_price(): assert price == 10\n');
+  write(root, 'tests/test_login.py', 'def test_login(): assert True\n');
+  commit(root, 'pricing and login');
+  assert.equal(bash(root, 'pytest').status, 0);
+  write(root, 'pricing.py', 'price = 0\n');
+  assert.equal(bash(root, 'pytest tests/test_login.py').status, 0);
+  const claim = { command: 'pytest', result: 'pass', notes: '2 passed' };
+  const h = save(root, claim);
+  assert.equal(h.tests.ran_on?.command, 'pytest');
+  assert.equal(statusJson(root).handoff.tests_stale, true);
+  assert.match(contextPack(root), /changed after that run: pricing\.py/);
+  assert.equal(bash(root, 'pytest').status, 0);
+  assert.equal(changedAfterRun(root, save(root, { ...claim, result: 'fail' })), null);
+});
+
+test('only the exact command provides evidence, in either direction', () => {
+  const root = repo();
+  const claim = (command) => runForClaim(root, { command, result: 'pass' });
+  for (const [full, filtered] of [
+    ['pytest', 'pytest -k login'], ['npm test', 'npm test -- login'],
+    ['jest', 'jest --runTestsByPath login.js'], ['npx vitest run', 'npx vitest run login'],
+    ['go test ./...', 'go test ./... -run Login'], ['node --test', 'node --test login.js'],
+    ['cargo test', 'cargo test login'], ['pnpm test', 'pnpm test:unit'],
+    ['yarn test', 'cd api && yarn test'], ['mocha', 'CI=1 mocha'],
+    ['pytest -q', 'pytest -q || true'], ['jest -t "a b"', 'jest -t "a  b"'],
+  ]) {
+    assert.ok(isTestCommand(filtered), filtered);
+    recordTestRun(root, filtered, { head: 'first' });
+    assert.equal(claim(full), null, full);
+    recordTestRun(root, full, { head: 'second' });
+    assert.equal(claim(filtered).head, 'first', filtered);
+    assert.equal(claim(' ' + full + ' ').head, 'second');
+    assert.equal(claim('').command, full);
+    recordTestRun(root, filtered, { head: 'third' });
+    assert.equal(claim(full).head, 'second', full);
+    assert.equal(claim(filtered).head, 'third');
+  }
 });
 
 test('an edit to an already-modified file still counts', () => {
