@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.9.8 (2026-12-15)
+## 0.9.8 (2026-12-16)
 
 - **Handoffs queued in a sandbox are restored in the same checkout.** When a session can't write tagteam's data folder
   (Codex Work mode in the ChatGPT app), its handoff waits in a git-ignored folder in the repo. The next CLI or MCP
