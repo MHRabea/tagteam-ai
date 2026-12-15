@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.7 (2026-12-15)
 
 - **A test result older than the code is flagged.** An agent may run the tests, edit more, then save a handoff with
   the old result, so "fail" can fail for a different reason and "pass" may no longer hold. tagteam's guard hook
