@@ -2,6 +2,8 @@
 
 # tagteam (tagteam-ai)
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-mhrabea-tagteam-ai-0d0d8edc/badge.svg)](https://www.tensorblock.co/mcp/servers/github-mhrabea-tagteam-ai-0d0d8edc)
+
 [English](README.md) · العربية
 
 **لما وكيل البرمجة بالذكاء الاصطناعي يقف في نص المهمة، الوكيل اللي بعده يكمّل من الخطوة الصح بالظبط، ويعرف إيه اللي اتغيّر في الكود من ساعتها. والقواعد اللي بتحطها بتتنفّذ: أثناء الجلسة، وعند التسليم، وفي الـ CI.**
