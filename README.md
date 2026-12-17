@@ -1,5 +1,7 @@
 # tagteam (tagteam-ai)
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-mhrabea-tagteam-ai-0d0d8edc/badge.svg)](https://www.tensorblock.co/mcp/servers/github-mhrabea-tagteam-ai-0d0d8edc)
+
 [![npm](https://img.shields.io/npm/v/tagteam-ai)](https://www.npmjs.com/package/tagteam-ai) [![CI](https://github.com/MHRabea/tagteam-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/MHRabea/tagteam-ai/actions/workflows/ci.yml) [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE) [![GitHub stars](https://img.shields.io/github/stars/MHRabea/tagteam-ai?style=social)](https://github.com/MHRabea/tagteam-ai) [![tagteam MCP server](https://glama.ai/mcp/servers/MHRabea/tagteam/badges/score.svg)](https://glama.ai/mcp/servers/MHRabea/tagteam)
 
 [العربية](README.ar.md) · English
