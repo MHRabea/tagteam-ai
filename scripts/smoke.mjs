@@ -47,9 +47,9 @@ let failures = 0;
 // $ per million tokens [input, output], for the cost line only. Anthropic: claude-haiku-5-5 list price (2026-11).
 const PRICE = { anthropic: [0.1, 0.5] };
 const TRANSIENT = /HTTP (429|5\d\d)\b|fetch failed|aborted|timeout/i;
-// The account has no credit left (HTTP 402, or OpenAI's insufficient_quota): a billing matter for the account owner,
+// The account has no credit left (HTTP 402, or OpenAI's insufficient_quota) or an unpaid bill (Google's 403): a billing matter for the account owner,
 // not a tagteam bug. Warn, don't fail, and don't retry.
-const NO_CREDIT = /HTTP 402\b|credits? (are |is )?(depleted|exhausted)|insufficient_quota|insufficient (balance|credit)/i;
+const NO_CREDIT = /HTTP 402\b|credits? (are |is )?(depleted|exhausted)|insufficient_quota|insufficient (balance|credit)|issues with your billing account|outstanding balance/i;
 const transcript = [
   { role: 'user', text: 'Read TASK.md and do step 1 only: fix prorate in src/billing.js.' },
   { role: 'assistant', text: 'prorate() computes diff * daysInPeriod / daysLeft; it should be diff * daysLeft / daysInPeriod. I will fix it and run npm test.' },
@@ -89,10 +89,10 @@ for (const [name, p] of Object.entries(PROVIDERS)) {
     const noCredit = NO_CREDIT.test(e.message);
     const transient = noCredit || TRANSIENT.test(e.message);
     if (!transient) failures++;
-    const why = noCredit ? 'out of credit (top up the account to test it): ' : transient ? 'unavailable right now: ' : '';
+    const why = noCredit ? 'out of credit or has an unpaid bill (settle the account to test it): ' : transient ? 'unavailable right now: ' : '';
     console.log(`${transient ? '!' : '✗'} ${name.padEnd(9)} ${why}${redact(e.message).replace(/\s+/g, ' ').slice(0, 300)}`);
     if (transient && process.env.GITHUB_ACTIONS) {
-      console.log(`::warning title=${name} not tested::${noCredit ? 'The account is out of credit.' : 'The provider is unavailable right now.'}`);
+      console.log(`::warning title=${name} not tested::${noCredit ? 'The account is out of credit or has an unpaid bill.' : 'The provider is unavailable right now.'}`);
     }
   }
 }
