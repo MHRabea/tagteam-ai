@@ -2,8 +2,8 @@
 class Tagteam < Formula
   desc "Switch AI coding agents mid-task without losing context: git-verified, agent-agnostic handoffs"
   homepage "https://github.com/MHRabea/tagteam-ai#readme"
-  url "https://registry.npmjs.org/tagteam-ai/-/tagteam-ai-0.9.9.tgz?v=0.9.9"
-  sha256 "0cd6c1d85dd91a0691566eeae54d7e082e9c0f7a54cbb7763818b4f6e42cf413"
+  url "https://registry.npmjs.org/tagteam-ai/-/tagteam-ai-0.9.10.tgz?v=0.9.10"
+  sha256 "e0d82be2b4ca7aefd2627bd3800cf039b480a2cc019859e97f8416eeb2d60466"
   license "Apache-2.0"
 
   depends_on "node"
