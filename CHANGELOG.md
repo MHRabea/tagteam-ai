@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.10 (2026-12-29)
 
 - **`tagteam run --fresh`:** start an agent with the same saved context, but let it wait for your prompt instead of
   continuing the last task. Works with `--latest`, `--task` and `tt switch` too. If tagteam then moves on to another
