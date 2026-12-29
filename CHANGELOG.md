@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **`tagteam run --fresh`:** start an agent with the same saved context, but let it wait for your prompt instead of
+  continuing the last task. Works with `--latest`, `--task` and `tt switch` too. If tagteam then moves on to another
+  agent, that one continues the work as usual. For Codex the context goes in as `developer_instructions`; if your own
+  Codex config sets those, tagteam leaves them alone and tells you.
+
 ## 0.9.9 (2026-12-21)
 
 - **The guard fails closed.** If tagteam's guard hook crashes or can't read the request, it now blocks the action

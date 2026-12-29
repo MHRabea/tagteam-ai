@@ -94,6 +94,9 @@ tt run claude
 ```
 (or `tt run codex`)
 
+To keep the saved context but decide yourself what to do, add `--fresh`: `tt run codex --fresh`. The agent waits for your
+prompt instead of continuing the last task.
+
 **You want the other AI to take over.** In Claude Code, say `hand this to Codex`. In Codex, say
 `hand this to Claude Code`. It saves and opens the other one: the desktop app if you're in one, a terminal otherwise.
 In a terminal:
@@ -535,7 +538,7 @@ tagteam profile add other  --agent custom --command "my-agent --prompt-file {con
 
 | Command | |
 |---|---|
-| `tagteam` / `tagteam run [profile]` | Start an agent with the saved context. On exit, save a handoff and offer the next profile. `--auto-switch`: move on by itself after a usage limit |
+| `tagteam` / `tagteam run [profile]` | Start an agent with the saved context. On exit, save a handoff and offer the next profile. `--fresh`: same context, but the agent waits for your prompt instead of continuing. `--auto-switch`: move on by itself after a usage limit |
 | `tagteam status [--json]` | Drift, guardrail and completeness report (exit 2 on drift or a guardrail hit) |
 | `tagteam guard [on\|off]` | Show the blocking rules, or turn the edit guard off and on for this repo |
 | `tagteam verify [--yes]` | Re-run the handoff's test command and compare with what it claims (exit 2 on a false pass) |

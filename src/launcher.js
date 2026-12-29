@@ -21,12 +21,15 @@ export const SKILL = fileURLToPath(new URL('../templates/skill/SKILL.md', import
 const toml = (s) => JSON.stringify(s); // a JSON string is a valid TOML basic string
 
 export const CLAUDE_START = 'Continue the task from the tagteam session context. Check any drift warnings against the code first. Run /handoff before you stop.';
+// `tagteam run --fresh`: the same context, but the user decides what to do. The SessionStart hook adds it too (FRESH_ENV).
+export const FRESH_ENV = 'TAGTEAM_FRESH';
+export const FRESH_NOTE = 'The user started this session with --fresh: the saved work here is background, not a request. Do not continue it or act on its next action by yourself. Wait for the user to say what to do, and go back to the saved work only if they ask for it.';
 const SAVE_FIELDS =
   'task {title, goal, acceptance[]}, completed[], in_progress[], next_action, known_issues[], tests {command, result: pass|fail|not_run}, pending_checks[{check, why}], decisions[{decision, why}], constraints[{text, paths[]}]';
 // Instructions appended to the context for agents without hooks. Without MCP the agent saves through the CLI.
-const footer = (viaMcp, agent) => `---
-You are continuing work in this repo. The context above comes from tagteam (session continuity).
-Never break the listed constraints. If drift is listed, verify the handoff against the code first. Then continue with the next action.
+const footer = (viaMcp, agent, fresh) => `---
+${fresh ? 'You are starting a new session in this repo.' : 'You are continuing work in this repo.'} The context above comes from tagteam (session continuity).
+Never break the listed constraints. If drift is listed, verify the handoff against the code first. ${fresh ? FRESH_NOTE : 'Then continue with the next action.'}
 Before you finish, save a handoff: ${
   viaMcp
     ? 'call the tagteam MCP tool save_handoff with what you did and the next action.'
@@ -115,6 +118,7 @@ export function cleanEnv(base, p) {
   for (const [k, v] of Object.entries(base)) {
     // Also how the parent was started (Claude or Codex desktop app): the agent launched here runs in a terminal.
     if (/^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_AGENT_SDK_)/.test(k) || k === 'CODEX_INTERNAL_ORIGINATOR_OVERRIDE') continue;
+    if (k === FRESH_ENV) continue; // it was meant for the session this one was started from
     if (p.keyEnv && /^ANTHROPIC_/.test(k)) continue;
     // A key in the environment would win over the account's own login, and bill the wrong one.
     if (p.configDir && /^(ANTHROPIC_(API_KEY|AUTH_TOKEN|BASE_URL)|OPENAI_(API_KEY|BASE_URL))$/.test(k)) continue;
@@ -123,8 +127,20 @@ export function cleanEnv(base, p) {
   return { ...dropAccount(out), ...accountEnv(p) };
 }
 
-export function buildLaunch(p, root, key, name = p.agent, addDirs = []) {
-  const env = { ...cleanEnv(process.env, p), ...p.env, ...teamEnv(root) };
+// Does the user set Codex's developer_instructions themselves? tagteam's value would replace theirs.
+function ownInstructions(p, env) {
+  const set = /^\s*developer_instructions\s*=/m;
+  if ((p.codex?.config ?? []).some((kv) => set.test(kv))) return true;
+  try {
+    return set.test(fs.readFileSync(path.join(env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'config.toml'), 'utf8'));
+  } catch {
+    return false;
+  }
+}
+
+// fresh: hand over the same context, but without an opening prompt, so the agent waits for the user.
+export function buildLaunch(p, root, key, name = p.agent, addDirs = [], { fresh = false } = {}) {
+  const env = { ...cleanEnv(process.env, p), ...p.env, ...teamEnv(root), ...(fresh ? { [FRESH_ENV]: '1' } : {}) };
   const pack = contextPack(root);
   const hasTask = Boolean(latestHandoff(root)?.task);
 
@@ -135,7 +151,7 @@ export function buildLaunch(p, root, key, name = p.agent, addDirs = []) {
     if (p.model) args.push('--model', p.model);
     // The prompt goes first: --mcp-config takes several files, so a prompt after it is read as a config path
     // and Claude Code refuses to start (seen live with Claude Code 2.1.330).
-    if (hasTask) args.unshift(CLAUDE_START);
+    if (hasTask && !fresh) args.unshift(CLAUDE_START);
     return { ...resolveCommand('claude'), args, env };
   }
 
@@ -167,14 +183,18 @@ export function buildLaunch(p, root, key, name = p.agent, addDirs = []) {
     for (const f of p.codex?.disable ?? []) args.push('--disable', f);
     for (const kv of p.codex?.config ?? []) c(kv);
     if (p.model) args.push('-m', p.model);
-    args.push(`${pack || 'No saved context yet for this repo.'}\n\n${footer(p.mcp !== false, name)}`);
-    return { ...resolveCommand('codex'), args, env };
+    const context = `${pack || 'No saved context yet for this repo.'}\n\n${footer(p.mcp !== false, name, fresh)}`;
+    let note;
+    if (!fresh) args.push(context); // the opening prompt: Codex starts working on it
+    else if (!ownInstructions(p, env)) c(`developer_instructions=${toml(context)}`);
+    else note = 'your Codex config sets developer_instructions, so tagteam left it alone. If Codex does not know the saved work, ask it to run "tagteam resume".';
+    return { ...resolveCommand('codex'), args, env, note };
   }
 
   // custom: the user's own command line; {context_file} is replaced with a file holding the context pack.
   const taskSuffix = process.env.TAGTEAM_TASK ? `-${validateTaskId(process.env.TAGTEAM_TASK)}` : '';
   const ctxFile = path.join(home(), 'runtime', `context-${projectId(root)}${taskSuffix}.md`);
-  writeFile(ctxFile, `${pack}\n\n${footer(false, name)}\n`);
+  writeFile(ctxFile, `${pack}\n\n${footer(false, name, fresh)}\n`);
   if (p.keyEnv) env[p.keyEnv] = key;
   // The path goes through an env var, never into the command text, so no character in it can be run by the shell.
   env.TAGTEAM_CONTEXT_FILE = ctxFile;
@@ -279,8 +299,9 @@ export function nativeLogin(p, { status = false } = {}) {
 
 // ask and log are replaceable so the whole loop can run under test without a terminal.
 // autoSwitch: when the session ended on a usage/rate limit, start the next profile without asking.
+// fresh: only the first agent waits for the user; one started after it continues that agent's work.
 // Each profile is auto-skipped at most once per run, so a chain where every provider is limited stops and asks.
-export async function run(root, { profile, summary = true, autoSwitch = false, addDirs = [], ask = askNext, log = console.log } = {}) {
+export async function run(root, { profile, summary = true, autoSwitch = false, addDirs = [], fresh = false, ask = askNext, log = console.log } = {}) {
   const cfg = readConfig();
   if (!Object.keys(cfg.profiles).length) throw new Error('No profiles yet. Start with: tagteam profile add claude');
   let name = profile || cfg.chain[0];
@@ -295,7 +316,11 @@ export async function run(root, { profile, summary = true, autoSwitch = false, a
     const started = Date.now();
     log(`\n▶ tagteam: starting ${name} (${p.agent}) in ${root}`);
     if (addDirs.length && p.agent === 'codex') log(`tagteam: requesting Codex write access to ${addDirs.map((dir) => path.resolve(dir)).join(', ')}`);
-    const code = await launch(buildLaunch(p, root, key, name, addDirs), root);
+    const spec = buildLaunch(p, root, key, name, addDirs, { fresh });
+    if (fresh) log(`tagteam: --fresh: ${name} has the saved context and waits for your prompt.`);
+    if (spec.note) log(`! tagteam: ${spec.note}`);
+    fresh = false;
+    const code = await launch(spec, root);
     log(`\n■ tagteam: ${name} exited (code ${code}).`);
     const h = await ensureHandoff(root, { name, p, started, summary, cfg, log });
     const next = nextInChain(cfg.chain, name);

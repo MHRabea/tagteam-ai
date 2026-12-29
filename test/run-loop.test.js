@@ -4,6 +4,7 @@ import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { tmp, makeRepo, write, commit } from './helpers.js';
 import * as store from '../src/store.js';
@@ -93,6 +94,66 @@ test('claude: hooks and MCP from tagteam work; an agent-saved handoff needs no s
   assert.equal(h.next_action, 'next step after claude');
   assert.equal(ctx.mock.seen.length, 0);
   assert.ok(ctx.lines.some((l) => /the agent saved handoff/.test(l)));
+});
+
+async function savedTask() {
+  saveProfile('claude', buildProfile('claude'), null);
+  saveProfile('codex', buildProfile('codex'), null);
+  writeConfig({ ...readConfig(), chain: ['claude', 'codex'] });
+  process.env.FAKE_MODE = 'save';
+  const { capture } = await import('../src/handoff.js');
+  capture(ctx.root, { source: 'agent', fields: { task: { title: 'Billing' }, next_action: 'Add "retry" to renew()' } });
+}
+const instructions = (r) => r.args.find((a) => a.startsWith('developer_instructions='));
+
+test('--fresh: Codex gets the context without an opening prompt; the next agent continues as usual', async () => {
+  await savedTask();
+  await run(ctx.root, { profile: 'codex', fresh: true, ask: askN(1), log: ctx.log });
+  const [codex, claude] = runs();
+  assert.equal(codex.error, undefined, codex.error);
+  assert.equal(codex.args.at(-1), instructions(codex), 'nothing after the last -c value, so no prompt');
+  assert.equal(codex.args.at(-2), '-c');
+  const text = JSON.parse(instructions(codex).slice('developer_instructions='.length));
+  assert.match(text, /Add "retry" to renew\(\)/);
+  assert.match(text, /Wait for the user to say what to do/);
+  assert.doesNotMatch(text, /Then continue with the next action/);
+  assert.match(codex.saved, /Saved handoff/);
+  assert.match(claude.args[0], /^Continue the task/);
+  assert.doesNotMatch(claude.context, /--fresh/);
+});
+
+test('--fresh: Claude gets the context and the note from the hook, and no opening prompt', async () => {
+  await savedTask();
+  process.env.TAGTEAM_FRESH = '1'; // left over from the session this one is started from
+  await run(ctx.root, { profile: 'claude', fresh: true, ask: askN(1), log: ctx.log });
+  const [claude, codex] = runs();
+  assert.equal(claude.args[0], '--settings');
+  assert.ok(!claude.args.some((a) => /Continue the task/.test(a)));
+  assert.deepEqual(claude.hookErrors, []);
+  assert.match(claude.context, /^The user started this session with --fresh[\s\S]*Add "retry" to renew\(\)/);
+  assert.equal(instructions(codex), undefined);
+  assert.match(codex.args.at(-1), /Then continue with the next action/);
+});
+
+test('--fresh never replaces the developer_instructions in the user\'s Codex config', async () => {
+  await savedTask();
+  fs.mkdirSync(process.env.CODEX_HOME, { recursive: true });
+  fs.writeFileSync(path.join(process.env.CODEX_HOME, 'config.toml'), 'model = "x"\ndeveloper_instructions = "mine"\n');
+  await run(ctx.root, { profile: 'codex', fresh: true, ask: askN(0), log: ctx.log });
+  const [codex] = runs();
+  assert.equal(instructions(codex), undefined);
+  assert.ok(!codex.args.some((a) => /Session context/.test(a)));
+  assert.ok(ctx.lines.some((l) => /tagteam left it alone/.test(l)));
+});
+
+test('--fresh: the hook note is for the start only, not after a compaction', async () => {
+  await savedTask();
+  const resume = (source) => spawnSync(process.execPath, [CLI, 'resume', '--hook'], {
+    cwd: ctx.root, encoding: 'utf8', env: { ...process.env, TAGTEAM_FRESH: '1' }, input: JSON.stringify({ cwd: ctx.root, source }),
+  }).stdout;
+  assert.match(resume('startup'), /started this session with --fresh/);
+  assert.match(resume('compact'), /Billing/);
+  assert.doesNotMatch(resume('compact'), /--fresh/);
 });
 
 test('Claude → Codex → Claude keeps the selected task and evidence', async () => {

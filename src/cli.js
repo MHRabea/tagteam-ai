@@ -32,9 +32,10 @@ Usage:
   tagteam attach <transcript> --session <id> --task <id>
                                         Save recent messages from an explicitly selected local session
   tagteam                               Start the first profile of your chain here (same as tagteam run)
-  tagteam run [profile] [--latest] [--new-terminal] [--no-summary] [--auto-switch] [--add-dir <folder>]
+  tagteam run [profile] [--fresh] [--latest] [--new-terminal] [--no-summary] [--auto-switch] [--add-dir <folder>]
                                         Start an agent with the saved context; on exit save a handoff and offer the next
-                                        profile. --auto-switch: if it stopped on a usage limit, start the next one without asking
+                                        profile. --fresh: same context, but the agent waits for your
+                                        prompt instead of continuing. --auto-switch: if it stopped on a usage limit, start the next one without asking
   tt guide                             Step by step: two accounts, new session, mid-task, usage limit
   tt auth [claude|chatgpt|<name> ...] [--config-dir d]
                                         Sign in to your accounts once; offers to add a second one. A new name
@@ -142,6 +143,7 @@ try {
       limit: { type: 'string' },
       details: { type: 'boolean' },
       latest: { type: 'boolean' },
+      fresh: { type: 'boolean' },
       'new-terminal': { type: 'boolean' },
       to: { type: 'string' },
       test: { type: 'string' },
@@ -320,6 +322,7 @@ async function main() {
       }
       if (opt['new-terminal']) {
         const forwarded = ['run', ...args, '--repo', root];
+        if (opt.fresh) forwarded.push('--fresh');
         if (opt['no-summary']) forwarded.push('--no-summary');
         if (opt['auto-switch']) forwarded.push('--auto-switch');
         for (const dir of opt['add-dir'] ?? []) forwarded.push('--add-dir', dir);
@@ -327,7 +330,7 @@ async function main() {
         return console.log('Opened a new PowerShell window for tagteam.');
       }
       const { run } = await import('./launcher.js');
-      return run(root, { profile: args[0], summary: !opt['no-summary'], autoSwitch: Boolean(opt['auto-switch'] || readConfig().autoSwitch), addDirs: opt['add-dir'] });
+      return run(root, { profile: args[0], summary: !opt['no-summary'], autoSwitch: Boolean(opt['auto-switch'] || readConfig().autoSwitch), addDirs: opt['add-dir'], fresh: opt.fresh });
     }
 
     case 'profile': {
@@ -508,6 +511,11 @@ async function main() {
       // next prompt; Codex encrypts its summary, so there is nothing to check later.
       const compacted = hook.source === 'compact' ? { transcript: hook.transcript_path, later: !opt.agent && Boolean(hook.session_id) } : undefined;
       let pack = contextPack(root, { taskId: process.env.TAGTEAM_TASK ?? store.sessionTask(root, hook.session_id), compacted });
+      // Started with `tagteam run --fresh`. After a compaction the session has its own work to go on with.
+      if (pack && process.env.TAGTEAM_FRESH && !['compact', 'resume'].includes(hook.source)) {
+        const { FRESH_NOTE } = await import('./launcher.js');
+        pack = `${FRESH_NOTE}\n\n${pack}`;
+      }
       // At the start of a session, say what would make a handoff fail later (signed-out account, untrusted Codex hooks).
       if (opt.hook && hook.source !== 'compact' && !process.env.TAGTEAM_DELEGATED) {
         try {
@@ -760,7 +768,7 @@ async function main() {
         });
         process.env.TAGTEAM_TASK = taskId;
         console.log(`Continuing checkpoint ${handoff.id} in task "${taskId}".`);
-        return run(root, { profile: args[1], summary: !opt['no-summary'], autoSwitch: Boolean(opt['auto-switch'] || cfg.autoSwitch), addDirs: opt['add-dir'] });
+        return run(root, { profile: args[1], summary: !opt['no-summary'], autoSwitch: Boolean(opt['auto-switch'] || cfg.autoSwitch), addDirs: opt['add-dir'], fresh: opt.fresh });
       }
       return process.stdout.write(contextPack(root, { handoff, maxChars: Infinity }));
     }
