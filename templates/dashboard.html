@@ -3,120 +3,300 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
-<title>tagteam dashboard</title>
-<link rel="icon" href="data:,">
+<title>tagteam</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2314213d'/%3E%3Cg fill='none' stroke-width='6' stroke-linecap='round'%3E%3Cpath d='M15 30A17 17 0 0 1 44 20' stroke='%232ec4b6'/%3E%3Cpath d='M49 34A17 17 0 0 1 20 44' stroke='%23ffb703'/%3E%3C/g%3E%3Ccircle cx='32' cy='32' r='5' fill='%23fff'/%3E%3C/svg%3E">
 <style nonce="{{nonce}}">
-:root{color-scheme:light dark;--bg:light-dark(#fff,#15171c);--soft:light-dark(#f3f3f0,#1e2128);--line:light-dark(#dcdcd6,#343843);--ink:light-dark(#17181b,#eceef2);--dim:light-dark(#5b5e66,#a5a9b4);
---need:light-dark(#b3261e,#ff9d92);--needbg:light-dark(#fdeae7,#3b1f1d);--work:light-dark(#0b5cad,#8cc2ff);--workbg:light-dark(#e4f0fd,#1a2d43);--ok:light-dark(#1b6e3c,#82d6a0)}
+:root{color-scheme:light dark;
+--navy:#14213d;--teal:#2ec4b6;--amber:#ffb703;--coral:#ff7a66;
+--bg:light-dark(#fff,#0c1427);--panel:light-dark(#f6f5f2,#142040);--hover:light-dark(#efeeea,#1a294f);--line:light-dark(#e2e0da,#26365f);
+--ink:light-dark(#14213d,#eef1f8);--dim:light-dark(#5a6072,#a4aec6);
+--bad:light-dark(#b8301c,#ff9a8a);--badbg:light-dark(#fdebe7,#3d1f2b);--warn:light-dark(#8a5a00,#ffcf5c);--warnbg:light-dark(#fff3d1,#3a3115);
+--good:light-dark(#0b7268,#5fdccf);--goodbg:light-dark(#dff6f3,#12383f)}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,"Segoe UI",sans-serif}
-header,main,footer{max-width:1040px;margin:auto;padding-inline:max(4vw,16px)}
-header{padding-block:32px 20px}
-h1{font-size:clamp(26px,4.5vw,38px);line-height:1.15;margin:0;text-wrap:balance;font-weight:700;letter-spacing:-.015em}
-header p{margin:8px 0 0;color:var(--dim)}
-#bad{color:var(--need)}
-input{font:inherit;color:inherit;background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:9px 12px;width:min(100%,340px);margin-top:18px}
-:focus-visible{outline:3px solid var(--work);outline-offset:2px}
-h2{font-size:18px;margin:26px 0 8px}h2 span{color:var(--dim);font-weight:400}
-details{border-top:1px solid var(--line)}section>details:last-child{border-bottom:1px solid var(--line)}
-summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 16px;padding:13px 10px}
-summary::-webkit-details-marker{display:none}summary:hover,details[open]>summary{background:var(--soft)}
-.name{font-weight:650;overflow-wrap:anywhere}.name small{font-weight:400;color:var(--dim);font-size:14px;margin-left:8px}
-.when{color:var(--dim);font-size:14px;text-align:right}
-.task{grid-column:1/-1;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.need{grid-column:1/-1;margin:4px 0 0;padding:0;list-style:none}.need li{color:var(--need);overflow-wrap:anywhere}
-.tag{display:inline-block;font-size:14px;padding:1px 9px;border-radius:99px;background:var(--soft);color:var(--dim)}
-.tag.working,.tag.open{background:var(--workbg);color:var(--work)}.tag.turn,.tag.limit,.tag.error{background:var(--needbg);color:var(--need)}
-.body{padding:6px 10px 22px;display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:4px 36px;background:var(--soft)}
-h3{font-size:14px;margin:14px 0 3px;color:var(--dim);font-weight:600}
-.body p,.body ul{margin:0;overflow-wrap:anywhere;white-space:pre-line}.body ul{padding-left:18px}
-.body ol{list-style:none;margin:0;padding:0}.body ol li{padding:6px 0;border-bottom:1px solid var(--line)}.body ol li:last-child{border:0}
-.body ol small{display:block;color:var(--dim);font-size:14px}.path{color:var(--dim);font-size:14px;overflow-wrap:anywhere}
-.good{color:var(--ok)}.poor{color:var(--need)}
-.more{background:none;border:0;color:var(--work);font:inherit;padding:12px 10px;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
-footer{color:var(--dim);font-size:14px;padding-block:28px 40px}
-@media(max-width:640px){.body{grid-template-columns:minmax(0,1fr)}}
+html{scrollbar-gutter:stable}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,sans-serif;overflow-x:clip}
+button,input{font:inherit;color:inherit}button{cursor:pointer;background:none;border:0;text-align:start;padding:0}
+:focus-visible{outline:3px solid var(--teal);outline-offset:2px;border-radius:8px}
+h1,h2,h3,p,ul,ol{margin:0;padding:0}ul,ol{list-style:none}
+svg{flex:none}
+.wrap{max-width:1320px;margin:auto;padding-inline:max(3vw,16px)}
+
+.band{background:linear-gradient(175deg,#1a2b52,var(--navy) 55%);color:#fff;padding-block:18px 30px}
+.top{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:10px;font-weight:650;font-size:18px;margin-inline-end:auto}
+#find{background:#ffffff14;border:1px solid #ffffff2e;border-radius:10px;padding:9px 14px;width:270px;color:#fff}#find::placeholder{color:#bdc7de}
+.hero{display:flex;align-items:end;gap:14px 40px;flex-wrap:wrap;margin:34px 0 22px}
+.hero>div:first-child{flex:1 1 420px}
+h1{font:700 clamp(36px,5.4vw,64px)/1.02 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;letter-spacing:-.03em;text-wrap:balance}
+.sub{color:#c8d1e6;font-size:18px;margin-top:10px}
+#bad:not(:empty){background:var(--coral);color:#2a0d07;border-radius:10px;padding:10px 14px;margin-top:16px;font-weight:600}
+.bar{height:4px;border-radius:9px;background:#ffffff24;margin-top:16px;max-width:420px;overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--teal);transition:width .3s}
+.seg{display:flex;background:#ffffff14;border-radius:10px;padding:3px}.seg button{padding:7px 14px;border-radius:8px;color:#d5dcec}.seg [aria-pressed=true]{background:#fff;color:var(--navy);font-weight:600}
+.key{margin-top:16px;display:flex;gap:18px;flex-wrap:wrap;font-size:14px;color:#c8d1e6}.key span{display:flex;align-items:center;gap:7px}.key i{width:18px;height:8px;border-radius:9px}
+
+.track{--name:190px;position:relative}
+.axis{position:absolute;inset:0 36px 0 var(--name);pointer-events:none}
+.axis span{position:absolute;top:0;bottom:0;border-inline-start:1px solid #ffffff1c;padding-inline-start:7px;font-size:13px;color:#a9b5d0;white-space:nowrap}
+.lanes{padding-top:26px;position:relative}
+.lane{display:grid;grid-template-columns:var(--name) minmax(0,1fr) 36px;align-items:center;width:100%;height:38px;border-radius:10px}
+.lane:hover,.lane[aria-current=true]{background:#ffffff12}
+.lane b{font-weight:550;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-inline:10px 14px}
+.rail{position:relative;height:18px;border-radius:9px;background:#ffffff0f}
+.rail i{position:absolute;top:0;bottom:0;border-radius:9px;min-width:5px;box-shadow:0 0 0 2px #18274a}
+.end{display:grid;place-items:center}
+.dot{width:11px;height:11px;border-radius:50%;background:#ffffff38}
+.dot.need{background:var(--coral)}.dot.working,.dot.open{background:var(--teal)}
+@keyframes ring{to{box-shadow:0 0 0 9px #2ec4b600}}
+.dot.working{box-shadow:0 0 0 0 #2ec4b699;animation:ring 1.8s ease-out infinite}
+.empty{color:#c8d1e6;padding:14px 10px}
+
+.split{display:grid;grid-template-columns:minmax(300px,400px) minmax(0,1fr);gap:0 44px;padding-block:26px 60px;align-items:start}
+h2{font-size:15px;font-weight:600;color:var(--dim);margin:22px 0 6px;padding-inline:14px;display:flex;justify-content:space-between}
+#list section:first-child h2{margin-top:4px}
+.item{display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:1px 10px;width:100%;padding:12px 14px;border-radius:12px}
+.item:hover{background:var(--hover)}.item[aria-current=true]{background:var(--panel);box-shadow:inset 0 0 0 1px var(--line)}
+.item svg{margin-top:2px;grid-row:span 2}
+.item b{font-weight:650;overflow-wrap:anywhere}.item time{font-size:14px;color:var(--dim);white-space:nowrap;padding-top:1px}
+.item span{grid-column:2/-1;color:var(--dim);font-size:15px;line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.c-bad{color:var(--bad)}.c-warn{color:var(--warn)}.c-good{color:var(--good)}.c-dim{color:var(--dim)}
+.link{color:var(--good);font-weight:600;padding:12px 14px;text-decoration:underline;text-underline-offset:4px}
+
+#detail{padding-top:4px}
+.crumb{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;color:var(--dim);font-size:15px;overflow-wrap:anywhere}.crumb b{color:var(--ink);font-size:16px}
+.tag{border-radius:99px;padding:3px 12px;font-size:14px;font-weight:600;background:var(--hover);color:var(--dim)}.tag.working,.tag.open{background:var(--goodbg);color:var(--good)}.tag.turn,.tag.limit,.tag.error{background:var(--badbg);color:var(--bad)}
+.title{font:700 clamp(25px,2.7vw,36px)/1.14 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;letter-spacing:-.02em;color:var(--ink);margin:12px 0 20px;padding:0;display:block;text-wrap:balance;overflow-wrap:anywhere}
+.title.none{color:var(--dim);font-weight:500;font-size:24px;letter-spacing:0}
+.call{display:flex;gap:12px;align-items:start;background:var(--badbg);border-radius:14px;padding:14px 16px;margin-bottom:10px}
+.call p{flex:1;overflow-wrap:anywhere}.call svg{color:var(--bad);margin-top:1px}
+.copy{flex:none;border-radius:9px;padding:6px 13px;font-size:14px;font-weight:600;background:var(--ink);color:var(--bg);min-height:34px}
+.copy:hover{opacity:.86}
+.next{background:var(--navy);color:#fff;border-radius:18px;padding:22px 24px;margin:20px 0 26px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 16px;box-shadow:inset 0 0 0 1px light-dark(transparent,#2c3f70)}
+.next h3{color:var(--amber);font-size:15px;font-weight:600;align-self:center}.next p{grid-column:1/-1;font-size:18px;line-height:1.5;overflow-wrap:anywhere;white-space:pre-line}
+.next .copy{background:#fff;color:var(--navy)}
+.trust{columns:2;column-gap:12px;margin-bottom:18px}
+.fact{break-inside:avoid;margin-bottom:12px;border-radius:14px;padding:15px 16px;background:var(--panel);display:grid;grid-template-columns:24px minmax(0,1fr);gap:2px 10px;align-content:start}
+.fact h3{font-size:16px;font-weight:650;line-height:24px}.fact>*:nth-child(n+3){grid-column:2;font-size:15px;color:var(--dim);overflow-wrap:anywhere}
+.fact li{padding-top:5px}.fact li+li{border-top:1px solid var(--line);margin-top:5px}
+.h{font-size:20px;font-weight:650;margin:0 0 10px}
+.cols{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:28px 40px}
+.cols>div>*+.h{margin-top:28px}
+.plain li{padding:8px 0;border-top:1px solid var(--line);overflow-wrap:anywhere;font-size:15px}.plain li:first-child{border:0;padding-top:0}
+.relay li{position:relative;padding:0 0 20px 30px}
+.relay li::before{content:"";position:absolute;left:3px;top:5px;width:13px;height:13px;border-radius:50%;background:var(--c)}
+.relay li:not(:last-child)::after{content:"";position:absolute;left:8px;top:22px;bottom:-1px;width:3px;border-radius:9px;background:var(--line)}
+.relay b{font-weight:650}.relay small{display:block;font-size:14px;color:var(--dim);overflow-wrap:anywhere}
+.path{font:14px/1.5 "Cascadia Code",Consolas,ui-monospace,monospace;color:var(--dim);overflow-wrap:anywhere}
+.back{display:none}
+footer{border-top:1px solid var(--line);color:var(--dim);font-size:14px;padding-block:18px 34px}
+@media(max-width:1100px){.cols{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:860px){
+.split{display:block}#detail{display:none}
+.picked .hero,.picked .track,.picked #list,.picked .key,.picked #find{display:none}.picked .band{padding-bottom:18px}.picked #detail{display:block}
+.back{display:inline-flex;align-items:center;gap:8px;min-height:44px;font-weight:600;color:var(--good)}
+}
+@media(max-width:600px){
+#find{width:100%;font-size:16px}.hero{margin-top:22px}.trust{columns:1}
+.track{--name:0px}.axis{right:26px}.lane{grid-template-columns:minmax(0,1fr) 26px;height:50px;row-gap:0;align-content:center}.lane b{grid-column:1/-1;padding:0 0 2px;font-size:14px}.rail{height:11px}
+.next{padding:18px}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
-<header>
-<h1 id="head" aria-live="polite">Looking at your repos</h1>
-<p id="sub"></p><p id="bad" role="alert"></p>
-<input id="find" type="search" placeholder="Find a repo or task" aria-label="Find a repo or task">
-</header>
-<main id="list"></main>
-<footer>This page only looks. It changes nothing in your repos, and only this computer can open it.</footer>
+<header class="band"><div class="wrap">
+<div class="top">
+<div class="brand"><svg width="34" height="34" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#0c1529"/><g fill="none" stroke-width="5" stroke-linecap="round"><path d="M15 30A17 17 0 0 1 42 18.500" stroke="#2ec4b6"/><path d="M49 34A17 17 0 0 1 22 45.500" stroke="#ffb703"/></g><path d="M50 25L38 23L46 13z" fill="#2ec4b6"/><path d="M14 39L26 41L18 51z" fill="#ffb703"/><circle cx="32" cy="32" r="4.500" fill="#fff"/></svg>tagteam</div>
+<input id="find" type="search" placeholder="Find a repo or task" aria-label="Find a repo or task" aria-keyshortcuts="/">
+</div>
+<div class="hero">
+<div><h1 id="head">Looking at your repos</h1><p class="sub" id="sub" aria-live="polite"></p><div class="bar" id="bar"><i></i></div><p id="bad" role="alert"></p></div>
+<div class="seg" role="group" aria-label="Time shown"><button id="day" aria-pressed="false">24 hours</button><button id="week" aria-pressed="true">7 days</button></div>
+</div>
+<div class="track" id="track"><div class="axis" id="axis"></div><div class="lanes" id="lanes"></div></div>
+<div class="key" id="key"></div>
+</div></header>
+<main class="wrap split"><nav id="list" aria-label="Repos"></nav><article id="detail" aria-label="Selected repo"></article></main>
+<footer><div class="wrap">This page only looks. It changes nothing in your repos, and only this computer can open it.</div></footer>
 <script nonce="{{nonce}}">
 {
 const $ = (id) => document.getElementById(id);
 // Everything shown comes from repos, so it is only ever added as text.
-const el = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids.filter((k) => k !== null && k !== '')); return e; };
-const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
-const STATE = { working: 'Working', open: 'Open', turn: 'Your turn', limit: 'Usage limit', quiet: 'No recent activity', ended: 'Closed', none: 'Nothing saved', error: 'Could not read' };
-const ago = (t) => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return !t ? '' : m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${plural(Math.round(m / 1440), 'day')} ago`; };
-const time = (t) => new Date(t).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' });
-const DAY = 864e5, open = new Set();
-let data = null, showOld = false, drawn = '', lost = false;
-
-const tests = (t) => {
-  if (!t || t.result === 'none') return ['', 'No test result in the last handoff.'];
-  if (t.result === 'fail') return ['poor', t.changed ? 'Failed on the last run. The code has changed since.' : 'Failing.'];
-  if (t.changed) return ['poor', 'Passed on the last run, but the code has changed since.'];
-  return t.seen ? ['good', 'Passed, on the current code.'] : ['', 'The agent says they passed. tagteam did not see the run.'];
+const el = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids.flat().filter((k) => k !== null && k !== undefined && k !== '')); return e; };
+const ICON = {
+  turn: 'M4 5h16v11H10l-5 4v-4H4z', limit: 'M6 3h12M6 21h12M8 3c0 5 8 6 8 9s-8 4-8 9M16 3c0 5-8 6-8 9s8 4 8 9', rule: 'M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z', tests: 'M12 4L2.500 20h19zM12 10v4M12 17v.1', delegate: 'M4 12h14M13 6l6 6-6 6',
+  working: 'M13 2L5 13h6l-1 9 9-12h-6z', quiet: 'M12 7v5l3 2M12 3a9 9 0 1 0 .01 0z', ok: 'M4 12.500l5 5L20 6.500', bad: 'M6 6l12 12M18 6L6 18', none: 'M6 12h12', back: 'M20 12H5M11 5l-7 7 7 7',
 };
-const block = (title, node) => [el('h3', '', title), node];
-const bullets = (items) => el('ul', '', ...items.map((x) => el('li', '', x)));
+const icon = (name, cls = '') => {
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  for (const [k, v] of Object.entries({ viewBox: '0 0 24 24', width: 22, height: 22, fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': true, class: cls })) s.setAttribute(k, v);
+  const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  p.setAttribute('d', ICON[name] ?? ICON.quiet);
+  s.append(p);
+  return s;
+};
+const AGENT = { 'Claude Code': '#2ec4b6', Codex: '#ffb703', 'Gemini CLI': '#7fa8ff', Antigravity: '#c79bff', OpenCode: '#ff9ec4' };
+const color = (a) => AGENT[a] ?? '#b9c3da';
+const STATE = { working: 'Working', open: 'Open', turn: 'Your turn', limit: 'Usage limit', quiet: 'No recent activity', ended: 'Closed', none: 'Nothing saved', error: 'Could not read' };
+const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+const MIN = 6e4, HOUR = 36e5, DAY = 864e5;
+const ago = (t) => { const m = Math.max(0, Math.round((Date.now() - t) / MIN)); return !t ? '' : m < 1 ? 'now' : m < 60 ? `${m} min` : m < 1440 ? `${Math.round(m / 60)} h` : plural(Math.round(m / 1440), 'day'); };
+const time = (t, o = { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) => new Date(t).toLocaleString([], o);
+const span = (a, b) => b - a < MIN ? time(a) : `${time(a)} to ${new Date(a).toDateString() === new Date(b).toDateString() ? time(b, { hour: '2-digit', minute: '2-digit' }) : time(b)}`;
+const needs = (r) => r.attention.length > 0 || r.state === 'error';
+const busy = (r) => ['working', 'open'].includes(r.state);
+const wide = matchMedia('(min-width:861px)');
+let data = null, showOld = false, range = 7 * DAY, lost = false;
+const drawn = {};
+// Rebuild a part only when what it shows changed, so reading, selecting and focus are not disturbed.
+const changed = (part, ...now) => { const s = JSON.stringify(now); if (drawn[part] === s) return false; drawn[part] = s; return true; };
+const swap = (box, ...kids) => {
+  const key = box.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+  box.replaceChildren(...kids.flat());
+  if (key) [...box.querySelectorAll('[data-key]')].find((e) => e.dataset.key === key)?.focus({ preventScroll: true });
+};
+const picked = () => { try { return decodeURIComponent(location.hash.slice(1)); } catch { return ''; } };
+const pick = (r) => { if (picked() !== r.root) location.hash = encodeURIComponent(r.root); };
 
-function repo(r) {
-  const d = el('details');
-  d.open = open.has(r.root);
-  d.addEventListener('toggle', () => open[d.open ? 'add' : 'delete'](r.root));
-  const summary = el('summary', '', el('span', 'name', r.name, r.branch ? el('small', '', r.branch) : ''),
-    el('span', 'when', el('span', `tag ${r.state}`, STATE[r.state] ?? r.state), r.at ? `  ${ago(r.at)}` : ''),
-    el('span', 'task', r.error ?? r.title ?? (r.sessions.length ? 'No agent has described this task yet' : 'No handoff yet')));
-  if (r.attention.length) summary.append(el('ul', 'need', ...r.attention.map((a) => el('li', '', a.text))));
-  const [cls, text] = tests(r.tests);
-  const left = el('div', '', ...(r.title ? block('Task', el('p', '', r.title)) : []), ...(r.next ? block('Next step', el('p', '', r.next)) : []),
-    ...(r.sessions.length ? block('Tests', el('p', cls, text)) : []),
-    ...(r.pending.length ? block('Not checked yet', bullets(r.pending)) : []),
-    ...(r.issues?.length ? block('Known issues', bullets(r.issues)) : []),
-    ...(r.drift.length ? block('Changed since the handoff', bullets(r.drift)) : []));
+// Quoted for the shell the user has: a folder name can hold any character.
+const command = (r, ...args) => { const win = /^[A-Za-z]:/.test(r.root); return `tt ${args.join(' ')} --repo '${r.root.replace(/['\u2018\u2019\u201a\u201b]/g, (c) => win ? c + c : c === "'" ? `'\\''` : c)}'`; };
+function copy(label, text, key) {
+  const b = el('button', 'copy', label);
+  b.title = text;
+  b.dataset.key = key;
+  b.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; } catch { b.textContent = 'Copy failed'; }
+    setTimeout(() => (b.textContent = label), 1600);
+  });
+  return b;
+}
+
+function drawHead(all) {
+  const n = data.repos.filter(needs).length, w = data.repos.filter(busy).length;
+  $('head').textContent = !data.repos.length ? (data.ready ? 'No repos yet' : 'Looking at your repos') : n ? `${plural(n, 'repo')} ${n === 1 ? 'needs' : 'need'} you` : 'Nothing needs you';
+  $('sub').textContent = !data.repos.length ? (data.ready ? 'Run tagteam setup in a project folder. It shows up here after that.' : '')
+    : !data.ready ? `Checked ${data.repos.length} of ${data.total}` : w ? `Agents are working in ${plural(w, 'repo')}.` : 'No agent is working right now.';
+  $('bar').hidden = data.ready;
+  $('bar').firstChild.style.width = `${100 * data.repos.length / (data.total || 1)}%`;
+  document.title = n ? `(${n}) tagteam` : 'tagteam';
+}
+
+function drawTrack(all, now) {
+  const from = now - range;
+  const rows = all.filter((r) => r.activity?.some((a) => a.to > from) || (busy(r) && r.at > from)).sort((a, b) => b.at - a.at).slice(0, wide.matches ? 9 : 6);
+  if (!changed('track', rows, range, picked(), Math.floor(now / MIN), wide.matches)) return;
+  const pos = (t) => `${100 * (Math.max(t, from) - from) / range}%`;
+  const ticks = [];
+  const d = new Date(from);
+  const step = range > DAY ? 24 : 4;
+  d.setMinutes(0, 0, 0);
+  d.setHours(step === 24 ? 24 : Math.ceil((d.getHours() + 1) / 4) * 4);
+  for (; d < now - range * 0.03; d.setHours(d.getHours() + step)) {
+    const s = el('span', '', step === 24 ? time(d, innerWidth < 600 ? { weekday: 'short' } : { weekday: 'short', day: 'numeric' }) : time(d, innerWidth < 600 ? { hour: 'numeric' } : { hour: '2-digit', minute: '2-digit' }));
+    s.style.insetInlineStart = pos(+d);
+    ticks.push(s);
+  }
+  $('axis').replaceChildren(...ticks);
+  const agents = new Set();
+  swap($('lanes'), rows.length ? rows.map((r) => {
+    const rail = el('span', 'rail', (r.activity ?? []).filter((a) => a.to > from).map((a) => {
+      const i = el('i');
+      agents.add(a.agent);
+      // The run that is still going reaches the present.
+      const to = r.state === 'working' && a === r.activity[0] ? now : a.to;
+      i.style.insetInlineStart = `min(${pos(a.from)}, 100% - 5px)`;
+      i.style.width = `${100 * (to - Math.max(a.from, from)) / range}%`;
+      i.style.background = color(a.agent);
+      i.title = `${a.agent}, ${span(a.from, to)}`;
+      return i;
+    }));
+    const b = el('button', 'lane', el('b', '', r.name), rail, el('span', 'end', el('span', `dot ${needs(r) ? 'need' : r.state}`)));
+    b.dataset.key = r.root;
+    b.setAttribute('aria-label', `${r.name}: ${needs(r) ? 'needs you' : STATE[r.state]}`);
+    b.setAttribute('aria-current', picked() === r.root);
+    b.addEventListener('click', () => pick(r));
+    return b;
+  }) : el('p', 'empty', data.ready ? `No agent saved anything in the last ${range > DAY ? '7 days' : '24 hours'}.` : 'The track fills in as repos are checked.'));
+  const mark = (style, text) => { const i = el('i'); i.style.background = style; return el('span', '', i, text); };
+  $('key').replaceChildren(...[...agents].map((a) => mark(color(a), a)), ...(rows.some(needs) ? [mark('var(--coral)', 'Needs you')] : []));
+}
+
+const look = (r) => r.attention.length ? [r.attention[0].kind, 'c-bad'] : r.state === 'error' ? ['bad', 'c-bad'] : busy(r) ? ['working', 'c-good'] : ['quiet', 'c-dim'];
+function drawList(all, q) {
+  const rest = all.filter((r) => !needs(r) && !busy(r));
+  const old = q ? [] : rest.filter((r) => Date.now() - r.at > 7 * DAY);
+  if (!changed('list', all, q, showOld, picked(), Math.floor(Date.now() / MIN))) return;
+  const part = (title, rows) => rows.length ? [el('section', '', el('h2', '', title, el('span', '', String(rows.length))), rows.sort((a, b) => b.at - a.at).map((r) => {
+    const b = el('button', 'item', icon(...look(r)), el('b', '', r.name), el('time', '', ago(r.at)),
+      el('span', r.attention.length ? 'c-bad' : '', r.attention[0]?.text ?? r.error ?? r.title ?? (r.sessions.length ? 'No agent has described this task yet' : 'No handoff yet')));
+    b.dataset.key = r.root;
+    b.setAttribute('aria-current', picked() === r.root);
+    b.addEventListener('click', () => pick(r));
+    return b;
+  }))] : [];
+  const more = el('button', 'link', showOld ? 'Hide older repos' : `Show ${plural(old.length, 'older repo')}`);
+  more.dataset.key = 'more';
+  more.addEventListener('click', () => { showOld = !showOld; draw(); });
+  swap($('list'), part('Needs you', all.filter(needs)), part('In progress', all.filter((r) => !needs(r) && busy(r))), part(q ? 'Other matches' : 'Used this week', rest.filter((r) => !old.includes(r))),
+    showOld ? part('Older', old) : [], old.length ? [more] : [], q && !all.length ? [el('p', 'link', 'No repo matches that.')] : []);
+}
+
+const items = (list) => el('ul', '', list.map((x) => el('li', '', x)));
+const fact = (ic, cls, title, ...body) => el('div', 'fact', icon(ic, cls), el('h3', '', title), body);
+function facts(r) {
+  const t = r.tests ?? { result: 'none' };
+  const cmd = t.command ? el('p', 'path', t.command) : null;
+  return el('div', 'trust',
+    t.result === 'fail' ? fact('bad', 'c-bad', 'Tests failed', el('p', '', t.changed ? 'The code has changed since that run.' : 'On the current code.'), cmd)
+      : t.result === 'none' ? fact('none', 'c-dim', 'No test result', el('p', '', 'The last handoff has none.'))
+      : t.changed ? fact('tests', 'c-warn', 'Tests are out of date', el('p', '', 'They passed, but the code has changed since.'), cmd)
+      : t.seen ? fact('ok', 'c-good', 'Tests passed', el('p', '', 'On the current code.'), cmd)
+      : fact('tests', 'c-warn', 'Tests passed, says the agent', el('p', '', 'tagteam did not see the run.'), cmd),
+    r.drift.length ? fact('tests', 'c-warn', 'Changed since the handoff', items(r.drift)) : fact('ok', 'c-good', 'Code matches the handoff'),
+    r.rules?.touched.length ? fact('rule', 'c-bad', plural(r.rules.touched.length, 'rule') + ' touched', items(r.rules.touched.map((x) => `${x.rule}: ${x.files.join(', ')}${x.more ? ` and ${x.more} more` : ''}`)))
+      : r.rules?.total ? fact('ok', 'c-good', 'Rules kept', el('p', '', `None of ${plural(r.rules.total, 'rule')} touched.`)) : fact('none', 'c-dim', 'No rules set'),
+    r.pending.length ? fact('tests', 'c-warn', `${plural(r.pending.length, 'check')} not run yet`, items(r.pending)) : fact('ok', 'c-good', 'No checks left open'));
+}
+
+const ACT = { limit: ['Copy command to continue', 'run'], tests: ['Copy command to re-run', 'verify'], rule: ['Copy command to check', 'status'] };
+function drawDetail(r) {
+  document.body.classList.toggle('picked', Boolean(r) && !wide.matches);
+  if (!changed('detail', r, Math.floor(Date.now() / MIN))) return;
+  if (!r) return $('detail').replaceChildren();
+  const back = el('button', 'back', icon('back'), 'All repos');
+  back.dataset.key = 'back';
+  back.addEventListener('click', () => { history.replaceState(null, '', '#'); draw(); scrollTo(0, 0); });
+  const heading = (text) => el('h3', 'h', text);
+  const relay = el('ol', 'relay', r.sessions.map((s, i) => {
+    // Only the newest session waits for an answer; an older one is history.
+    const li = el('li', '', el('b', '', s.agent), !i || s.state === 'working' ? `, ${(STATE[s.state] ?? s.state).toLowerCase()}` : null, s.title && s.title !== r.title ? el('small', '', s.title) : null, el('small', '', `${span(Date.parse(s.first), s.at)}, ${plural(s.saves, 'save')}`));
+    li.style.setProperty('--c', color(s.agent));
+    return li;
+  }));
+  const JOB = { running: 'working', done: 'finished, ready to review', failed: 'finished with problems', interrupted: 'cut off' };
+  const left = el('div', '', r.issues?.length ? [heading('Known issues'), (() => { const u = items(r.issues); u.className = 'plain'; return u; })()] : [], r.done?.length ? [heading('Done so far'), (() => { const u = items(r.done); u.className = 'plain'; return u; })()] : []);
   const right = el('div', '',
-    ...(r.running.length ? block('Open in a terminal', bullets(r.running.map((x) => `${x.agent} (${x.profile})${x.task ? `, task ${x.task}` : ''}, since ${time(x.started_at)}`))) : []),
-    ...(r.delegations.length ? block('Handed to another agent', bullets(r.delegations.map((x) => `${x.id} to ${x.to}: ${{ running: 'working', done: 'finished', failed: 'finished with problems', interrupted: 'cut off' }[x.state]}`))) : []),
-    ...(r.sessions.length ? block('Recent sessions', el('ol', '', ...r.sessions.map((s) => el('li', '', `${s.agent}: ${(STATE[s.state] ?? s.state).toLowerCase()}`, el('small', '', `${s.title ?? 'No task saved'}`), el('small', '', `${time(s.at)}, ${plural(s.saves, 'save')}`))))) : []),
-    ...block('Folder', el('p', 'path', r.root)));
-  d.append(summary, el('div', 'body', left, right));
-  return d;
+    r.running.length ? [heading('Open in a terminal'), (() => { const u = items(r.running.map((x) => `${x.agent} (${x.profile})${x.task ? `, task ${x.task}` : ''}, since ${time(x.started_at)}`)); u.className = 'plain'; return u; })()] : [],
+    r.delegations.length ? [heading('Handed to another agent'), (() => { const u = items(r.delegations.map((x) => `${x.id} to ${x.to}: ${JOB[x.state]}`)); u.className = 'plain'; return u; })()] : [],
+    r.sessions.length ? [heading('Who worked on it'), relay] : [], heading('Folder'), el('p', 'path', r.root));
+  swap($('detail'), back, el('div', 'crumb', el('b', '', r.name), r.branch ? el('span', '', r.branch) : null, el('span', `tag ${r.state}`, STATE[r.state] ?? r.state), r.at ? el('span', '', ago(r.at) === 'now' ? 'just now' : `${ago(r.at)} ago`) : null),
+    el('h2', `title${r.title ? '' : ' none'}`, r.error ?? r.title ?? (r.sessions.length ? 'No agent has described this task yet' : 'No handoff yet')),
+    r.attention.map((a, i) => el('div', 'call', icon(a.kind), el('p', '', a.text), ACT[a.kind] ? copy(ACT[a.kind][0], command(r, ACT[a.kind][1]), `act${i}`) : null)),
+    r.next ? el('section', 'next', el('h3', '', 'Next step'), copy('Copy', r.next, 'next'), el('p', '', r.next)) : [],
+    r.sessions.length ? facts(r) : [], el('div', 'cols', left.childElementCount ? [left, right] : [right]));
 }
 
 function draw() {
   if (!data) return;
   const q = $('find').value.trim().toLowerCase();
   const all = data.repos.filter((r) => !q || `${r.name} ${r.title ?? ''} ${r.root} ${r.branch ?? ''}`.toLowerCase().includes(q));
-  const need = all.filter((r) => r.attention.length || r.state === 'error');
-  const work = all.filter((r) => !need.includes(r) && ['working', 'open'].includes(r.state));
-  const rest = all.filter((r) => !need.includes(r) && !work.includes(r));
-  const old = q ? [] : rest.filter((r) => Date.now() - r.at > 7 * DAY);
-  const recent = rest.filter((r) => !old.includes(r));
-
-  // Rebuild only when something changed, so reading, selecting and keyboard focus are not disturbed.
-  const now = JSON.stringify([q, showOld, data, Math.floor(Date.now() / 60000)]);
-  if (now === drawn) return;
-  drawn = now;
-  const total = data.repos.filter((r) => r.attention.length || r.state === 'error').length;
-  const busy = data.repos.filter((r) => ['working', 'open'].includes(r.state)).length;
-  $('head').textContent = !data.repos.length ? (data.ready ? 'No repos yet' : 'Looking at your repos')
-    : `${total ? `${plural(total, 'repo')} ${total === 1 ? 'needs' : 'need'} you` : 'Nothing needs you'}${busy ? `, ${plural(busy, 'repo')} in progress` : ''}`;
-  $('sub').textContent = data.ready ? (data.repos.length ? '' : 'Run tagteam setup in a project folder. It shows up here after that.') : data.total ? `Checked ${data.repos.length} of ${data.total} repos` : '';
-
-  const at = document.activeElement?.closest?.('details')?.dataset.root;
-  const part = (title, rows) => rows.length ? [el('section', '', el('h2', '', title, ' ', el('span', '', String(rows.length))), ...rows.sort((a, b) => b.at - a.at).map((r) => { const d = repo(r); d.dataset.root = r.root; return d; }))] : [];
-  const more = el('button', 'more', showOld ? 'Hide older repos' : `Show ${plural(old.length, 'repo')} not used this week`);
-  more.addEventListener('click', () => { showOld = !showOld; draw(); });
-  $('list').replaceChildren(...part('Needs you', need), ...part('In progress', work), ...part('Used this week', q ? [] : recent), ...part('Other matches', q ? recent : []),
-    ...(old.length ? [more] : []), ...(showOld ? part('Older', old) : []), ...(q && !all.length ? [el('p', '', 'No repo matches that.')] : []));
-  if (at) [...document.querySelectorAll('details')].find((d) => d.dataset.root === at)?.querySelector('summary').focus({ preventScroll: true });
+  const first = (rows) => rows.filter(needs).sort((a, b) => b.at - a.at)[0] ?? [...rows].sort((a, b) => b.at - a.at)[0];
+  // On a wide screen something is always open; it stays the user's choice once they made one.
+  const chosen = data.repos.find((r) => r.root === picked());
+  if (!chosen && wide.matches && (data.ready ? data.repos.length : data.repos.some(needs))) { history.replaceState(null, '', '#' + encodeURIComponent(first(data.repos).root)); return draw(); }
+  drawHead();
+  drawTrack(all, Date.now());
+  drawList(all, q);
+  drawDetail(chosen);
 }
 
 async function load() {
@@ -127,16 +307,27 @@ async function load() {
       data = await res.json();
       lost = false;
       $('bad').textContent = data.failure ? `Could not refresh: ${data.failure}` : '';
-      draw();
     } catch {
       if (lost) $('bad').textContent = 'The dashboard has stopped, so this may be out of date. Run tt dashboard again.';
       lost = true;
     }
+    draw();
   }
   setTimeout(load, data?.ready ? 5000 : 700);
 }
+const setRange = (ms) => { range = ms; $('day').setAttribute('aria-pressed', ms === DAY); $('week').setAttribute('aria-pressed', ms !== DAY); draw(); };
+$('day').addEventListener('click', () => setRange(DAY));
+$('week').addEventListener('click', () => setRange(7 * DAY));
 $('find').addEventListener('input', draw);
+addEventListener('hashchange', () => { draw(); if (!wide.matches) scrollTo(0, 0); });
+wide.addEventListener('change', draw);
 document.addEventListener('visibilitychange', draw);
+addEventListener('keydown', (e) => {
+  if (e.key === '/' && !e.ctrlKey && !e.metaKey && document.activeElement !== $('find')) { e.preventDefault(); $('find').focus(); }
+  const move = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+  const row = document.activeElement?.closest?.('.item, .lane');
+  if (move && row) { const rows = [...row.closest('nav, .lanes').querySelectorAll('.item, .lane')]; rows[rows.indexOf(row) + move]?.focus(); e.preventDefault(); }
+});
 load();
 }
 </script>

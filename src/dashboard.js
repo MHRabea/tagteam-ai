@@ -17,7 +17,8 @@ import { detectLimit } from './transcript.js';
 const MIN = 60_000;
 const DAY = 24 * 60 * MIN;
 const RECENT_HANDOFFS = 60; // enough for the last few sessions; a busy repo has thousands
-const TURN_ENDED = new Set(['checkpoint', 'session_end']);
+const CLOSED = new Set(['session_end', 'switch']); // switch: saved by tagteam run after the agent exited
+const BY_HAND = new Set(['save', 'attach']); // the user saved: says nothing about an agent
 const AGENTS = { 'claude-code': 'Claude Code', claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', antigravity: 'Antigravity', opencode: 'OpenCode' };
 const agentName = (a) => AGENTS[a] ?? a ?? 'Agent';
 
@@ -47,6 +48,8 @@ export function sessionsOf(handoffs) {
     let s = key ? known.get(key) : null;
     const last = out.at(-1);
     if (!s && !key && last && last.task_id === h.task_id) s = last;
+    // The other way round: the newest save is the agent's own, and this is the session it was made in.
+    if (!s && key && last && !last.id && last.file && last.file === h.transcript_path) s = last;
     if (!s) {
       s = { agent: h.agent, task_id: h.task_id, title: h.task?.title ?? null, reason: h.reason, file: h.transcript_path ?? null, last: h.created_at, saves: 0 };
       out.push(s);
@@ -66,11 +69,12 @@ export function sessionState(s, now = Date.now()) {
   const saved = Date.parse(s.last);
   const touched = mtime(s.file);
   // Reopening a finished session also writes to its transcript, so only fresh, later writes mean new work.
-  const ended = TURN_ENDED.has(s.reason) && !(touched > saved + MIN && now - touched < 5 * MIN);
+  const closed = CLOSED.has(s.reason);
+  const ended = (closed || s.reason === 'checkpoint') && !(touched > saved + MIN && now - touched < 5 * MIN);
   const at = ended ? saved : Math.max(saved, touched);
   if (now - at < 2 * DAY && stoppedOnLimit(s.file, touched)) return { state: 'limit', at };
-  if (ended) return { state: s.reason === 'session_end' ? 'ended' : 'turn', at };
-  return { state: now - at < 15 * MIN ? 'working' : 'quiet', at };
+  if (ended) return { state: closed ? 'ended' : 'turn', at };
+  return { state: now - at < 15 * MIN && !(BY_HAND.has(s.reason) && touched < saved) ? 'working' : 'quiet', at };
 }
 
 function testsOf(root, h, git) {
@@ -115,6 +119,30 @@ function recentHandoffs(root) {
   }));
 }
 
+// Who had the repo when, over the last week: runs of saves by one agent with no long break in between.
+// Only names and times are kept; reading is capped, because a busy repo saves hundreds of times a week.
+const RUN_GAP = 45 * MIN;
+const holders = new Map();
+export function activityOf(root, now = Date.now()) {
+  const runs = [];
+  for (const id of store.listHandoffs(root).slice(0, 400)) {
+    const t = Date.parse(id.replace(/^(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z.*$/, '$1T$2:$3:$4.$5Z'));
+    if (!Number.isFinite(t)) continue;
+    if (t < now - 7 * DAY) break;
+    const key = `${root}\n${id}`;
+    if (!holders.has(key)) {
+      const h = store.readHandoff(root, id);
+      // An agent's own save can carry any name: without a session, only a name we know counts.
+      holders.set(key, h && !BY_HAND.has(h.reason) && (h.session_id || Object.hasOwn(AGENTS, h.agent)) ? agentName(h.agent) : null);
+    }
+    const agent = holders.get(key);
+    const last = runs.at(-1);
+    if (last && last.from - t < RUN_GAP && (!agent || agent === last.agent)) last.from = t;
+    else if (agent) runs.push({ agent, from: t, to: t });
+  }
+  return runs;
+}
+
 // Everything the page shows about one repo. Titles and next steps were redacted when they were saved; what the user
 // and the agent said to each other is not included.
 export function repoStatus(root, now = Date.now()) {
@@ -136,6 +164,8 @@ export function repoStatus(root, now = Date.now()) {
     branch: git.branch, dirty: git.dirty_files.length, sessions, at,
     title: h.task?.title ?? null, task_id: h.task_id ?? null, next: h.next_action ?? null,
     tests: testsOf(root, h, git), drift: computeDrift(root, h, git, now),
+    rules: { total: store.allConstraints(root).length, touched: guard.map((g) => ({ rule: g.constraint, files: g.files.slice(0, 5), more: Math.max(0, g.files.length - 5) })) },
+    done: h.completed ?? [], activity: activityOf(root, now),
     pending: (h.pending_checks ?? []).map((c) => c.check), issues: h.known_issues ?? [],
   });
 
@@ -181,14 +211,16 @@ export function allStatus() {
   return dashboardRoots().map(({ root }) => safeStatus(root));
 }
 
-// One pass over all repos (runs in the worker). A repo nobody used today is looked at again only every five minutes.
+// One pass over all repos (runs in the worker). Each look costs several git commands, so only repos
+// used in the last hour are looked at every time; the others every minute, or every five when not used today.
 const seen = new Map();
 export function refresh(post, now = Date.now()) {
   const roots = dashboardRoots();
   post({ roots: roots.map((r) => r.root) });
   for (const { root, at } of roots) {
     const old = seen.get(root);
-    if (old && old.at === at && now - at > DAY && now - old.checked < 5 * MIN) continue;
+    const every = now - at < 60 * MIN ? 0 : now - at < DAY ? MIN : 5 * MIN;
+    if (old && old.at === at && now - old.checked < every) continue;
     seen.set(root, { at, checked: now });
     post({ row: safeStatus(root) });
   }
@@ -206,24 +238,15 @@ export async function serveDashboard({ port = 0 } = {}) {
   let ready = false;
   let busy = false;
   let finished = 0;
-  const worker = new Worker(new URL('./dashboard-worker.js', import.meta.url), { env: { ...process.env } });
-  worker.unref();
+  let rest = 0; // after a slow pass, wait longer: never more than about a quarter of the time is spent looking
+  let asked = 0;
+  let worker;
   let failure = null;
-  worker.on('error', (e) => (failure = e.message));
-  worker.on('message', (m) => {
-    if (m.roots) roots = m.roots;
-    if (m.row) rows.set(m.row.root, m.row);
-    if (m.done || m.failed) {
-      busy = false;
-      finished = Date.now();
-      ready ||= Boolean(m.done);
-      failure = m.failed ?? null;
-    }
-  });
   // Work only while someone is looking: each request for data asks for the next pass.
   const ask = () => {
-    if (busy || Date.now() - finished < 4000) return;
+    if (busy || Date.now() - finished < rest) return;
     busy = true;
+    asked = Date.now();
     worker.postMessage('refresh');
   };
 
@@ -249,6 +272,22 @@ export async function serveDashboard({ port = 0 } = {}) {
   await new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(port, '127.0.0.1', resolve);
+  }).catch((e) => {
+    throw e.code === 'EADDRINUSE' ? new Error(`Port ${port} is in use. Is a dashboard already open? Stop it, or leave --port out to use a free one.`) : e;
+  });
+  worker = new Worker(new URL('./dashboard-worker.js', import.meta.url), { env: { ...process.env } });
+  worker.unref();
+  worker.on('error', (e) => (failure = e.message));
+  worker.on('message', (m) => {
+    if (m.roots) roots = m.roots;
+    if (m.row) rows.set(m.row.root, m.row);
+    if (m.done || m.failed) {
+      busy = false;
+      finished = Date.now();
+      rest = Math.min(Math.max(4000, 3 * (finished - asked)), 30_000);
+      ready ||= Boolean(m.done);
+      failure = m.failed ?? null;
+    }
   });
   return {
     url: `http://127.0.0.1:${server.address().port}/${token}/`,

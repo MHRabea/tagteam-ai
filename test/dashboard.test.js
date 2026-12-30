@@ -7,7 +7,7 @@ import { makeRepo, write, commit, tmp } from './helpers.js';
 import * as store from '../src/store.js';
 import { capture } from '../src/handoff.js';
 import { git } from '../src/git.js';
-import { sessionsOf, sessionState, repoStatus, dashboardRoots, serveDashboard, prepareEnv } from '../src/dashboard.js';
+import { activityOf, sessionsOf, sessionState, repoStatus, dashboardRoots, refresh, serveDashboard, prepareEnv } from '../src/dashboard.js';
 import { markRunning, runningAgents } from '../src/running.js';
 import { detectLimit } from '../src/transcript.js';
 
@@ -54,6 +54,46 @@ test('saves are grouped into sessions, newest first', () => {
     { created_at: at(4), agent: 'claude-code', reason: 'prompt', session_id: 'b' },
   ]);
   assert.deepEqual(s.map((x) => [x.agent, x.title, x.saves]), [['claude', 'New', 1], ['claude-code', null, 2], ['codex', 'Old', 1]]);
+});
+
+test('an agent saving in its own session is one session, and closing it from tagteam run ends it', () => {
+  const now = Date.now();
+  const at = (n) => new Date(now - n * 1000).toISOString();
+  const s = sessionsOf([
+    { created_at: at(1), agent: 'my-claude', reason: 'manual', transcript_path: 't', task: { title: 'New' } },
+    { created_at: at(2), agent: 'claude-code', reason: 'prompt', session_id: 'b', transcript_path: 't' },
+  ]);
+  assert.deepEqual(s.map((x) => [x.agent, x.title, x.saves]), [['claude-code', 'New', 2]]);
+  assert.equal(sessionState({ reason: 'switch', last: at(1) }, now).state, 'ended');
+  assert.equal(sessionState({ reason: 'save', last: at(1) }, now).state, 'quiet');
+});
+
+test('a port in use is said plainly', async () => {
+  const { url, close } = await serveDashboard();
+  try {
+    await assert.rejects(serveDashboard({ port: Number(new URL(url).port) }), /is in use/);
+  } finally {
+    await close();
+  }
+});
+
+test('the track shows which agent had the repo when', () => {
+  const root = makeRepo();
+  store.ensureProject(root);
+  const now = Date.now();
+  const save = (minutesAgo, h) => {
+    const created_at = new Date(now - minutesAgo * MIN).toISOString();
+    store.writeJson(path.join(store.projectDir(root), 'handoffs', `${created_at.replace(/[:.]/g, '-')}.json`), { created_at, git: {}, ...h });
+  };
+  save(5, { agent: 'codex', reason: 'manual' }); // over MCP: no session id
+  save(60, { agent: 'claude-code', reason: 'checkpoint', session_id: 'a' });
+  save(70, { agent: 'my name', reason: 'manual' }); // inside Claude's run
+  save(80, { agent: 'claude-code', reason: 'prompt', session_id: 'a' });
+  save(400, { agent: 'claude-code', reason: 'prompt', session_id: 'a' });
+  save(500, { agent: 'claude-code', reason: 'save', session_id: 'a' }); // the user's own save
+  save(8 * 24 * 60, { agent: 'codex', reason: 'prompt', session_id: 'b' });
+  assert.deepEqual(activityOf(root, now).map((r) => [r.agent, Math.round((now - r.from) / MIN), Math.round((now - r.to) / MIN)]),
+    [['Codex', 5, 5], ['Claude Code', 80, 60], ['Claude Code', 400, 400]]);
 });
 
 test('a repo row: task, tests that no longer hold, touched rules, and no conversation', () => {
@@ -110,6 +150,25 @@ test('a deleted repo is left out, and looking never takes git\'s lock', () => {
   const env = { TAGTEAM_TASK: 't' };
   prepareEnv(env);
   assert.deepEqual(env, { GIT_OPTIONAL_LOCKS: '0' });
+});
+
+test('repos in use are looked at every time, the others less often', () => {
+  const [busy, idle] = [makeRepo(), makeRepo()];
+  for (const root of [busy, idle]) {
+    store.ensureProject(root);
+    capture(root, { source: 'agent', reason: 'manual', agent: 'claude', fields });
+  }
+  const old = new Date(Date.now() - 2 * 60 * MIN);
+  fs.utimesSync(path.join(store.projectDir(idle), 'handoffs'), old, old);
+  const pass = (now) => {
+    const rows = [];
+    refresh((m) => m.row && rows.push(m.row.root), now);
+    return [busy, idle].map((r) => rows.includes(r));
+  };
+  const now = Date.now();
+  assert.deepEqual(pass(now), [true, true]);
+  assert.deepEqual(pass(now + 5000), [true, false]);
+  assert.deepEqual(pass(now + 2 * MIN), [true, true]);
 });
 
 test('the server answers only its own address, read only', async () => {

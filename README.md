@@ -477,7 +477,8 @@ tt dashboard
 ```
 
 Opens a local page with every repo tagteam knows: what needs you (an agent finished its turn or stopped on a usage limit,
-tests fail, a rule was touched), which agents are working, and each repo's task, next step, test status and recent sessions.
+tests fail, a rule was touched), which agents are working, and a track of which agent had each repo when, over 24 hours or 7 days.
+Pick a repo for its task, next step, tests, rules, open checks and recent sessions, with commands to copy.
 
 - It only looks: there are no buttons that change anything, and it reads git without taking its lock.
 - It runs on your computer, at an address with a random part, and nothing is sent anywhere. What you and the agents said is not shown.
