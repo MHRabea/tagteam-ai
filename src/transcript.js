@@ -197,10 +197,20 @@ export function findCodexTranscript(since, { home = process.env.CODEX_HOME || pa
 const LIMIT =
   /(usage limit|limit reached|(hit|reached) your (usage |weekly |daily )?limit|rate[ _-]?limit|\b429\b|credit balance is too low|insufficient[ _]quota|quota exceeded|out of credits?)/i;
 
-export function detectLimit(file) {
+// tail: read only that many bytes from the end (a long session's transcript can be very large).
+export function detectLimit(file, tail) {
   let text;
   try {
-    text = fs.readFileSync(file, 'utf8');
+    if (tail) {
+      const fd = fs.openSync(file, 'r');
+      try {
+        const { size } = fs.fstatSync(fd);
+        const buf = Buffer.alloc(Math.min(size, tail));
+        text = buf.toString('utf8', 0, fs.readSync(fd, buf, 0, buf.length, size - buf.length));
+      } finally {
+        fs.closeSync(fd);
+      }
+    } else text = fs.readFileSync(file, 'utf8');
   } catch {
     return null;
   }

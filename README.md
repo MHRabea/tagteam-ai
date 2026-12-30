@@ -470,6 +470,21 @@ The next agent's context then says what was actually re-run and what it returned
 
 A handoff with "next: continue" is not a handoff. tagteam checks each one for a task, ONE concrete next action, test status and listed progress. When the agent saves through MCP, it gets the gaps back immediately ("No test status: the next agent cannot tell whether the code currently passes") and can save again. The next agent sees any remaining gaps, and so does `tagteam status`. The check is advisory: it never fails a build.
 
+## Dashboard
+
+```bash
+tt dashboard
+```
+
+Opens a local page with every repo tagteam knows: what needs you (an agent finished its turn or stopped on a usage limit,
+tests fail, a rule was touched), which agents are working, and each repo's task, next step, test status and recent sessions.
+
+- It only looks: there are no buttons that change anything, and it reads git without taking its lock.
+- It runs on your computer, at an address with a random part, and nothing is sent anywhere. What you and the agents said is not shown.
+- An agent counts as working while its session file keeps changing. One waiting for your permission looks the same as a
+  closed one: "No recent activity" after 15 minutes.
+- `--port 4517` keeps the port fixed, `--no-open` only prints the address, `--json` prints the data once.
+
 ## Benchmark: does the next agent continue from the right step?
 
 [bench/](bench/) holds repos stopped in the middle of a task, each with the handoff the last session left. A fresh agent is asked which file it would change first: once with only the task title ("continue the refunds task"), once with the tagteam context. It runs read-only, in throwaway repos, on your own agent login:

@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>tagteam dashboard</title>
+<link rel="icon" href="data:,">
+<style nonce="{{nonce}}">
+:root{color-scheme:light dark;--bg:light-dark(#fff,#15171c);--soft:light-dark(#f3f3f0,#1e2128);--line:light-dark(#dcdcd6,#343843);--ink:light-dark(#17181b,#eceef2);--dim:light-dark(#5b5e66,#a5a9b4);
+--need:light-dark(#b3261e,#ff9d92);--needbg:light-dark(#fdeae7,#3b1f1d);--work:light-dark(#0b5cad,#8cc2ff);--workbg:light-dark(#e4f0fd,#1a2d43);--ok:light-dark(#1b6e3c,#82d6a0)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,"Segoe UI",sans-serif}
+header,main,footer{max-width:1040px;margin:auto;padding-inline:max(4vw,16px)}
+header{padding-block:32px 20px}
+h1{font-size:clamp(26px,4.5vw,38px);line-height:1.15;margin:0;text-wrap:balance;font-weight:700;letter-spacing:-.015em}
+header p{margin:8px 0 0;color:var(--dim)}
+#bad{color:var(--need)}
+input{font:inherit;color:inherit;background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:9px 12px;width:min(100%,340px);margin-top:18px}
+:focus-visible{outline:3px solid var(--work);outline-offset:2px}
+h2{font-size:18px;margin:26px 0 8px}h2 span{color:var(--dim);font-weight:400}
+details{border-top:1px solid var(--line)}section>details:last-child{border-bottom:1px solid var(--line)}
+summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 16px;padding:13px 10px}
+summary::-webkit-details-marker{display:none}summary:hover,details[open]>summary{background:var(--soft)}
+.name{font-weight:650;overflow-wrap:anywhere}.name small{font-weight:400;color:var(--dim);font-size:14px;margin-left:8px}
+.when{color:var(--dim);font-size:14px;text-align:right}
+.task{grid-column:1/-1;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.need{grid-column:1/-1;margin:4px 0 0;padding:0;list-style:none}.need li{color:var(--need);overflow-wrap:anywhere}
+.tag{display:inline-block;font-size:14px;padding:1px 9px;border-radius:99px;background:var(--soft);color:var(--dim)}
+.tag.working,.tag.open{background:var(--workbg);color:var(--work)}.tag.turn,.tag.limit,.tag.error{background:var(--needbg);color:var(--need)}
+.body{padding:6px 10px 22px;display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:4px 36px;background:var(--soft)}
+h3{font-size:14px;margin:14px 0 3px;color:var(--dim);font-weight:600}
+.body p,.body ul{margin:0;overflow-wrap:anywhere;white-space:pre-line}.body ul{padding-left:18px}
+.body ol{list-style:none;margin:0;padding:0}.body ol li{padding:6px 0;border-bottom:1px solid var(--line)}.body ol li:last-child{border:0}
+.body ol small{display:block;color:var(--dim);font-size:14px}.path{color:var(--dim);font-size:14px;overflow-wrap:anywhere}
+.good{color:var(--ok)}.poor{color:var(--need)}
+.more{background:none;border:0;color:var(--work);font:inherit;padding:12px 10px;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+footer{color:var(--dim);font-size:14px;padding-block:28px 40px}
+@media(max-width:640px){.body{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<header>
+<h1 id="head" aria-live="polite">Looking at your repos</h1>
+<p id="sub"></p><p id="bad" role="alert"></p>
+<input id="find" type="search" placeholder="Find a repo or task" aria-label="Find a repo or task">
+</header>
+<main id="list"></main>
+<footer>This page only looks. It changes nothing in your repos, and only this computer can open it.</footer>
+<script nonce="{{nonce}}">
+{
+const $ = (id) => document.getElementById(id);
+// Everything shown comes from repos, so it is only ever added as text.
+const el = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids.filter((k) => k !== null && k !== '')); return e; };
+const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+const STATE = { working: 'Working', open: 'Open', turn: 'Your turn', limit: 'Usage limit', quiet: 'No recent activity', ended: 'Closed', none: 'Nothing saved', error: 'Could not read' };
+const ago = (t) => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return !t ? '' : m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${plural(Math.round(m / 1440), 'day')} ago`; };
+const time = (t) => new Date(t).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' });
+const DAY = 864e5, open = new Set();
+let data = null, showOld = false, drawn = '', lost = false;
+
+const tests = (t) => {
+  if (!t || t.result === 'none') return ['', 'No test result in the last handoff.'];
+  if (t.result === 'fail') return ['poor', t.changed ? 'Failed on the last run. The code has changed since.' : 'Failing.'];
+  if (t.changed) return ['poor', 'Passed on the last run, but the code has changed since.'];
+  return t.seen ? ['good', 'Passed, on the current code.'] : ['', 'The agent says they passed. tagteam did not see the run.'];
+};
+const block = (title, node) => [el('h3', '', title), node];
+const bullets = (items) => el('ul', '', ...items.map((x) => el('li', '', x)));
+
+function repo(r) {
+  const d = el('details');
+  d.open = open.has(r.root);
+  d.addEventListener('toggle', () => open[d.open ? 'add' : 'delete'](r.root));
+  const summary = el('summary', '', el('span', 'name', r.name, r.branch ? el('small', '', r.branch) : ''),
+    el('span', 'when', el('span', `tag ${r.state}`, STATE[r.state] ?? r.state), r.at ? `  ${ago(r.at)}` : ''),
+    el('span', 'task', r.error ?? r.title ?? (r.sessions.length ? 'No agent has described this task yet' : 'No handoff yet')));
+  if (r.attention.length) summary.append(el('ul', 'need', ...r.attention.map((a) => el('li', '', a.text))));
+  const [cls, text] = tests(r.tests);
+  const left = el('div', '', ...(r.title ? block('Task', el('p', '', r.title)) : []), ...(r.next ? block('Next step', el('p', '', r.next)) : []),
+    ...(r.sessions.length ? block('Tests', el('p', cls, text)) : []),
+    ...(r.pending.length ? block('Not checked yet', bullets(r.pending)) : []),
+    ...(r.issues?.length ? block('Known issues', bullets(r.issues)) : []),
+    ...(r.drift.length ? block('Changed since the handoff', bullets(r.drift)) : []));
+  const right = el('div', '',
+    ...(r.running.length ? block('Open in a terminal', bullets(r.running.map((x) => `${x.agent} (${x.profile})${x.task ? `, task ${x.task}` : ''}, since ${time(x.started_at)}`))) : []),
+    ...(r.delegations.length ? block('Handed to another agent', bullets(r.delegations.map((x) => `${x.id} to ${x.to}: ${{ running: 'working', done: 'finished', failed: 'finished with problems', interrupted: 'cut off' }[x.state]}`))) : []),
+    ...(r.sessions.length ? block('Recent sessions', el('ol', '', ...r.sessions.map((s) => el('li', '', `${s.agent}: ${(STATE[s.state] ?? s.state).toLowerCase()}`, el('small', '', `${s.title ?? 'No task saved'}`), el('small', '', `${time(s.at)}, ${plural(s.saves, 'save')}`))))) : []),
+    ...block('Folder', el('p', 'path', r.root)));
+  d.append(summary, el('div', 'body', left, right));
+  return d;
+}
+
+function draw() {
+  if (!data) return;
+  const q = $('find').value.trim().toLowerCase();
+  const all = data.repos.filter((r) => !q || `${r.name} ${r.title ?? ''} ${r.root} ${r.branch ?? ''}`.toLowerCase().includes(q));
+  const need = all.filter((r) => r.attention.length || r.state === 'error');
+  const work = all.filter((r) => !need.includes(r) && ['working', 'open'].includes(r.state));
+  const rest = all.filter((r) => !need.includes(r) && !work.includes(r));
+  const old = q ? [] : rest.filter((r) => Date.now() - r.at > 7 * DAY);
+  const recent = rest.filter((r) => !old.includes(r));
+
+  // Rebuild only when something changed, so reading, selecting and keyboard focus are not disturbed.
+  const now = JSON.stringify([q, showOld, data, Math.floor(Date.now() / 60000)]);
+  if (now === drawn) return;
+  drawn = now;
+  const total = data.repos.filter((r) => r.attention.length || r.state === 'error').length;
+  const busy = data.repos.filter((r) => ['working', 'open'].includes(r.state)).length;
+  $('head').textContent = !data.repos.length ? (data.ready ? 'No repos yet' : 'Looking at your repos')
+    : `${total ? `${plural(total, 'repo')} ${total === 1 ? 'needs' : 'need'} you` : 'Nothing needs you'}${busy ? `, ${plural(busy, 'repo')} in progress` : ''}`;
+  $('sub').textContent = data.ready ? (data.repos.length ? '' : 'Run tagteam setup in a project folder. It shows up here after that.') : data.total ? `Checked ${data.repos.length} of ${data.total} repos` : '';
+
+  const at = document.activeElement?.closest?.('details')?.dataset.root;
+  const part = (title, rows) => rows.length ? [el('section', '', el('h2', '', title, ' ', el('span', '', String(rows.length))), ...rows.sort((a, b) => b.at - a.at).map((r) => { const d = repo(r); d.dataset.root = r.root; return d; }))] : [];
+  const more = el('button', 'more', showOld ? 'Hide older repos' : `Show ${plural(old.length, 'repo')} not used this week`);
+  more.addEventListener('click', () => { showOld = !showOld; draw(); });
+  $('list').replaceChildren(...part('Needs you', need), ...part('In progress', work), ...part('Used this week', q ? [] : recent), ...part('Other matches', q ? recent : []),
+    ...(old.length ? [more] : []), ...(showOld ? part('Older', old) : []), ...(q && !all.length ? [el('p', '', 'No repo matches that.')] : []));
+  if (at) [...document.querySelectorAll('details')].find((d) => d.dataset.root === at)?.querySelector('summary').focus({ preventScroll: true });
+}
+
+async function load() {
+  if (!document.hidden) {
+    try {
+      const res = await fetch('data');
+      if (!res.ok) throw new Error(res.status);
+      data = await res.json();
+      lost = false;
+      $('bad').textContent = data.failure ? `Could not refresh: ${data.failure}` : '';
+      draw();
+    } catch {
+      if (lost) $('bad').textContent = 'The dashboard has stopped, so this may be out of date. Run tt dashboard again.';
+      lost = true;
+    }
+  }
+  setTimeout(load, data?.ready ? 5000 : 700);
+}
+$('find').addEventListener('input', draw);
+document.addEventListener('visibilitychange', draw);
+load();
+}
+</script>
+</body>
+</html>

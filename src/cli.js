@@ -28,6 +28,8 @@ Usage:
   tagteam save [--session <id> --transcript <path> --task <id>]
                                         Save a local checkpoint without calling an agent
   tagteam sessions [--all]              List saved checkpoints in this checkout or all registered checkouts
+  tt dashboard [--port n] [--no-open] [--json]
+                                        A local, read-only page: every repo, what its agents are doing, what needs you
   tagteam restore [handoff-id]          Print the selected or newest checkpoint with current drift warnings
   tagteam attach <transcript> --session <id> --task <id>
                                         Save recent messages from an explicitly selected local session
@@ -150,6 +152,8 @@ try {
       setup: { type: 'string' },
       minutes: { type: 'string' },
       plan: { type: 'string' },
+      port: { type: 'string' },
+      'no-open': { type: 'boolean' },
     },
   });
 } catch (e) {
@@ -716,6 +720,17 @@ async function main() {
     case 'report': {
       const root = requireRoot();
       return process.stdout.write(prReport(root, opt.base || 'origin/HEAD'));
+    }
+
+    case 'dashboard': {
+      const port = opt.port === undefined ? 0 : Number(opt.port);
+      if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('--port must be a number from 1 to 65535.');
+      const { allStatus, serveDashboard, openBrowser } = await import('./dashboard.js');
+      if (opt.json) return console.log(JSON.stringify(allStatus(), null, 2));
+      const { url } = await serveDashboard({ port });
+      console.log(`Dashboard: ${url}\nOnly this computer can open it. Press Ctrl+C to stop.`);
+      if (!opt['no-open']) openBrowser(url);
+      return;
     }
 
     case 'sessions': {

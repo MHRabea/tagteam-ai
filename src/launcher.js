@@ -13,6 +13,7 @@ import { mergeHook, HOOKS } from './install.js';
 import { readConfig, decryptKey, needsKey, isLogin, accountEnv, ACCOUNT_ENV } from './profiles.js';
 import { readTranscript, recentUserMessages, findCodexTranscript, detectLimit } from './transcript.js';
 import { summarize } from './summarize.js';
+import { markRunning } from './running.js';
 
 const CLI = fileURLToPath(new URL('./cli.js', import.meta.url));
 const TEMPLATE = fileURLToPath(new URL('../templates/handoff.md', import.meta.url));
@@ -320,7 +321,13 @@ export async function run(root, { profile, summary = true, autoSwitch = false, a
     if (fresh) log(`tagteam: --fresh: ${name} has the saved context and waits for your prompt.`);
     if (spec.note) log(`! tagteam: ${spec.note}`);
     fresh = false;
-    const code = await launch(spec, root);
+    const closed = markRunning(root, { profile: name, agent: p.agent, task: process.env.TAGTEAM_TASK });
+    let code;
+    try {
+      code = await launch(spec, root);
+    } finally {
+      closed();
+    }
     log(`\n■ tagteam: ${name} exited (code ${code}).`);
     const h = await ensureHandoff(root, { name, p, started, summary, cfg, log });
     const next = nextInChain(cfg.chain, name);

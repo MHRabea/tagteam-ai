@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **`tt dashboard`:** a local, read-only page with every repo tagteam knows: what needs you, which agents are working,
+  and each repo's task, next step, test status and recent sessions.
+
 ## 0.9.10 (2026-12-29)
 
 - **`tagteam run --fresh`:** start an agent with the same saved context, but let it wait for your prompt instead of
